@@ -1,5 +1,6 @@
 package com.tally.mapper;
 
+import com.tally.domain.StoreStatus;
 import com.tally.model.User;
 import com.tally.payload.dto.StoreDto;
 import com.tally.model.Store;
@@ -17,7 +18,7 @@ public class StoreMapper {
         storeDto.setContact(store.getContact());
         storeDto.setCreatedAt(store.getCreatedAt());
         storeDto.setUpdatedAt(store.getUpdatedAt());
-        storeDto.setStatus(store.getStatus());
+        storeDto.setStatus(store.getStatus() == null ? StoreStatus.ACTIVE : store.getStatus());
         return storeDto;
     }
     public static Store toEntity(StoreDto storeDto, User storeAdmin)

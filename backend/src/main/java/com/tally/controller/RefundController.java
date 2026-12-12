@@ -1,16 +1,12 @@
 package com.tally.controller;
 
-import com.tally.model.Refund;
 import com.tally.payload.dto.RefundDto;
 import com.tally.service.RefundService;
-import lombok.Getter;
 import lombok.RequiredArgsConstructor;
-import okhttp3.Response;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -33,6 +29,12 @@ public class RefundController {
     {
         List<RefundDto> refund = refundService.getAllRefunds();
         return ResponseEntity.ok(refund);
+    }
+
+    @GetMapping("/order/{orderId}")
+    public ResponseEntity<List<RefundDto>> getRefundsByOrder(@PathVariable Long orderId)
+            throws Exception {
+        return ResponseEntity.ok(refundService.getRefundsByOrder(orderId));
     }
 
     @GetMapping("/cashier/{id}")

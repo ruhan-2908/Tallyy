@@ -8,6 +8,7 @@ import java.util.List;
 
 public interface RefundService {
     RefundDto createRefund(RefundDto  refundDto) throws  Exception;
+    List<RefundDto> getRefundsByOrder(Long orderId) throws Exception;
     List<RefundDto> getAllRefunds() throws  Exception;
     List<RefundDto> getRefundByCashier(Long cashierId) throws  Exception;
     List<RefundDto> getRefundByShiftReport(Long shiftReportId) throws Exception;

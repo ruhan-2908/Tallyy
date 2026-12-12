@@ -23,6 +23,13 @@ public class Refund {
     @ManyToOne
     private Order order;
 
+    @ManyToOne
+    private Product product;
+
+    private Integer quantity;
+
+    private Boolean returnToStock;
+
     private String reason;
 
     private Double amount;

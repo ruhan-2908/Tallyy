@@ -3,6 +3,7 @@ package com.tally.model;
 
 import com.tally.domain.PaymentType;
 import com.tally.domain.OrderStatus;
+import com.tally.domain.DiscountType;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -24,6 +25,18 @@ public class Order {
     private Long id;
 
     private Double totalAmount;
+
+    private Double subtotalAmount;
+
+    @Enumerated(EnumType.STRING)
+    private DiscountType discountType;
+
+    private Double discountValue;
+
+    private Double discountAmount;
+
+    @Column(length = 500)
+    private String note;
 
     private LocalDateTime createdAt;
 

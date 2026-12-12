@@ -52,7 +52,7 @@ public class ShiftReportController {
 
     @GetMapping("/cashier/{cashierId}")
     public ResponseEntity<List<ShiftReportDto>> getShiftReportByCashier(@PathVariable Long cashierId)
-            throws  Exception
+            throws Exception
     {
         return ResponseEntity.ok(
                 shiftReportService.getShiftReportsByCashierId(cashierId)

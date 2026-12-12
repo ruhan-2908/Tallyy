@@ -35,7 +35,13 @@ public class CustomUserImplementation implements UserDetailsService {
         Collection<GrantedAuthority> authorities = Collections.singleton(authority);
 
         return new org.springframework.security.core.userdetails.User(
-                user.getEmail(),user.getPassword(),authorities
+                user.getEmail(),
+                user.getPassword(),
+                user.getActive() == null || user.getActive(),
+                true,
+                true,
+                true,
+                authorities
         );
     }
 }

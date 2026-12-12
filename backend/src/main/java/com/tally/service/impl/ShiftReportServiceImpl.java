@@ -5,13 +5,19 @@ import com.tally.mapper.ShiftReportMapper;
 import com.tally.model.*;
 import com.tally.payload.dto.ShiftReportDto;
 import com.tally.repository.OrderRepository;
+import com.tally.repository.BranchRepository;
 import com.tally.repository.RefundRepository;
 import com.tally.repository.ShiftReportRepository;
 import com.tally.repository.UserRepository;
 import com.tally.service.ShiftReportService;
+import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 import java.time.LocalDateTime;
 import java.util.*;
 import java.util.stream.Collectors;
@@ -25,10 +31,13 @@ public class ShiftReportServiceImpl implements ShiftReportService {
     private final RefundRepository refundRepository;
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
+    private final BranchRepository branchRepository;
 
     @Override
+    @Transactional
     public ShiftReportDto startShift() throws Exception {
         User currentUser = userService.getCurrentUser();
+        requireCashier(currentUser);
         LocalDateTime shiftStart = LocalDateTime.now();
 
         LocalDateTime startOfDay = shiftStart.withHour(0).withMinute(0).withSecond(0);
@@ -36,9 +45,12 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         Optional<ShiftReport> existing = shiftReportRepository.findByCashierAndShiftStartBetween(currentUser,startOfDay, endOfDay);
         if(existing.isPresent())
         {
-            throw new Exception("Shift has already started today!");
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Shift has already started today.");
         }
         Branch branch = currentUser.getBranch();
+        if (branch == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The cashier is not assigned to a branch.");
+        }
         ShiftReport shiftReport = ShiftReport.builder()
                 .cashier(currentUser)
                 .shiftStart(shiftStart)
@@ -49,10 +61,12 @@ public class ShiftReportServiceImpl implements ShiftReportService {
     }
 
     @Override
+    @Transactional
     public ShiftReportDto endShift() throws Exception {
         User currentUser = userService.getCurrentUser();
+        requireCashier(currentUser);
         ShiftReport shiftReport = shiftReportRepository.findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(currentUser)
-                .orElseThrow(() -> new Exception("Shift not found!"));
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No active shift was found."));
         shiftReport.setShiftEnd(LocalDateTime.now());
         List<Refund> refunds = refundRepository.findByCashierIdAndCreatedAtBetween(currentUser.getId(),shiftReport.getShiftStart(),shiftReport.getShiftEnd());
         double totalRefunds = refunds.stream().mapToDouble(refund -> refund.getAmount()!=null ?refund.getAmount():0.0).sum();
@@ -82,7 +96,7 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         {
             double amount = entry.getValue().stream().mapToDouble(Order::getTotalAmount).sum();
             int transactions = entry.getValue().size();
-            double percentage = (amount/totalSales) * 100;
+            double percentage = totalSales == 0 ? 0 : (amount/totalSales) * 100;
 
             PaymentSummary ps = new PaymentSummary();
             ps.setType(entry.getKey());
@@ -119,39 +133,70 @@ public class ShiftReportServiceImpl implements ShiftReportService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ShiftReportDto getShiftReportById(Long id) throws Exception {
-
-        return shiftReportRepository.findById(id).map(ShiftReportMapper::toDTO).orElseThrow(
-                () -> new Exception("Shift report not found with given id : " + id)
+        ShiftReport report = shiftReportRepository.findById(id).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift report not found.")
         );
+        requireBranchAccess(report.getBranch());
+        return ShiftReportMapper.toDTO(report);
     }
 
     @Override
-    public List<ShiftReportDto> getAllShiftReports() {
-        List<ShiftReport> reports = shiftReportRepository.findAll();
-        return reports.stream().map(ShiftReportMapper::toDTO).collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public List<ShiftReportDto> getAllShiftReports() throws Exception {
+        User actor = userService.getCurrentUser();
+        return shiftReportRepository.findAll().stream()
+                .filter(report -> StoreAccess.canAccessBranch(actor, report.getBranch()))
+                .map(ShiftReportMapper::toDTO)
+                .collect(Collectors.toList());
     }
 
     @Override
-    public List<ShiftReportDto> getShiftReportsByBranchId(Long branchId) {
-        List<ShiftReport> reports = shiftReportRepository.findByBranchId(branchId);
-        return reports.stream().map(ShiftReportMapper::toDTO).collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public List<ShiftReportDto> getShiftReportsByBranchId(Long branchId) throws Exception {
+        Branch branch = branchRepository.findById(branchId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found.")
+        );
+        requireBranchAccess(branch);
+        return shiftReportRepository.findByBranchId(branchId).stream()
+                .map(ShiftReportMapper::toDTO)
+                .collect(Collectors.toList());
     }
 
     @Override
-    public List<ShiftReportDto> getShiftReportsByCashierId(Long cashierId) {
-        List<ShiftReport> reports = shiftReportRepository.findByCashierId(cashierId);
-        return reports.stream().map(ShiftReportMapper::toDTO).collect(Collectors.toList());
+    @Transactional(readOnly = true)
+    public List<ShiftReportDto> getShiftReportsByCashierId(Long cashierId) throws Exception {
+        User cashier = userRepository.findById(cashierId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cashier not found.")
+        );
+        if (cashier.getBranch() == null || !StoreAccess.canAccessBranch(userService.getCurrentUser(), cashier.getBranch())) {
+            throw new AccessDeniedException("You do not have access to this cashier's shift reports.");
+        }
+        return shiftReportRepository.findByCashierId(cashierId).stream()
+                .map(ShiftReportMapper::toDTO)
+                .collect(Collectors.toList());
     }
 
     @Override
+    @Transactional
     public ShiftReportDto getCurrentShiftProgress(Long cashierId) throws Exception {
 
         User currentUser = userService.getCurrentUser();
+        requireCashier(currentUser);
 
-        ShiftReport shiftReport = shiftReportRepository.findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(currentUser).orElseThrow(
-                () -> new Exception(" No active shift found for cashier !")
-        );
+        Optional<ShiftReport> activeShift = shiftReportRepository
+                .findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(currentUser);
+        if (activeShift.isEmpty()) {
+            LocalDateTime startOfDay = LocalDateTime.now().withHour(0).withMinute(0).withSecond(0);
+            LocalDateTime endOfDay = LocalDateTime.now().withHour(23).withMinute(59).withSecond(59);
+            ShiftReport closedShift = shiftReportRepository
+                    .findByCashierAndShiftStartBetween(currentUser, startOfDay, endOfDay)
+                    .filter(report -> report.getShiftEnd() != null)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No shift was found for today."));
+            return ShiftReportMapper.toDTO(closedShift);
+        }
+        ShiftReport shiftReport = activeShift.get();
         LocalDateTime now = LocalDateTime.now();
         List<Order> orders = orderRepository.findByCashierAndCreatedAtBetween(currentUser, shiftReport.getShiftStart(),now);
         List<Refund> refunds = refundRepository.findByCashierIdAndCreatedAtBetween(currentUser.getId(),shiftReport.getShiftStart(),now);
@@ -174,17 +219,33 @@ public class ShiftReportServiceImpl implements ShiftReportService {
     }
 
     @Override
+    @Transactional(readOnly = true)
     public ShiftReportDto getShiftByCashierAndDate(Long cashierId
             , LocalDateTime date) throws Exception {
         User cashier = userRepository.findById(cashierId).orElseThrow(
-                () -> new Exception("Cashier not found!")
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cashier not found.")
         );
+        if (cashier.getBranch() == null || !StoreAccess.canAccessBranch(userService.getCurrentUser(), cashier.getBranch())) {
+            throw new AccessDeniedException("You do not have access to this cashier's shift report.");
+        }
         LocalDateTime start = date.withHour(0).withMinute(0).withSecond(0);
         LocalDateTime end = date.withHour(23).withMinute(59).withSecond(59);
 
         ShiftReport shiftReport = shiftReportRepository.findByCashierAndShiftStartBetween(cashier,start,end).orElseThrow(
-                () -> new Exception("Shift Report not found for date!")
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift report not found for this date.")
         );
         return ShiftReportMapper.toDTO(shiftReport);
+    }
+
+    private void requireCashier(User user) {
+        if (user.getRole() != com.tally.domain.UserRole.ROLE_BRANCH_CASHIER) {
+            throw new AccessDeniedException("Only a branch cashier can manage a shift.");
+        }
+    }
+
+    private void requireBranchAccess(Branch branch) throws Exception {
+        if (!StoreAccess.canAccessBranch(userService.getCurrentUser(), branch)) {
+            throw new AccessDeniedException("You do not have access to this branch.");
+        }
     }
 }

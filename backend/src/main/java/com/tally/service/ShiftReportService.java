@@ -11,9 +11,9 @@ public interface ShiftReportService {
     ShiftReportDto startShift() throws Exception;
     ShiftReportDto endShift() throws Exception;
     ShiftReportDto getShiftReportById(Long id) throws Exception;
-    List<ShiftReportDto> getAllShiftReports();
-    List<ShiftReportDto> getShiftReportsByBranchId(Long branchId);
-    List<ShiftReportDto> getShiftReportsByCashierId(Long cashierId);
+    List<ShiftReportDto> getAllShiftReports() throws Exception;
+    List<ShiftReportDto> getShiftReportsByBranchId(Long branchId) throws Exception;
+    List<ShiftReportDto> getShiftReportsByCashierId(Long cashierId) throws Exception;
     ShiftReportDto getCurrentShiftProgress(Long cashierId) throws Exception;
     ShiftReportDto getShiftByCashierAndDate(Long cashierId, LocalDateTime date) throws Exception;
 }

@@ -4,6 +4,7 @@ package com.tally.controller;
 import com.tally.domain.UserRole;
 import com.tally.model.User;
 import com.tally.payload.dto.UserDto;
+import com.tally.payload.dto.EmployeePasswordResetDto;
 import com.tally.payload.response.ApiResponse;
 import com.tally.service.EmployeeService;
 import lombok.RequiredArgsConstructor;
@@ -51,7 +52,18 @@ public class EmployeeController {
     {
         employeeService.deleteEmployee(id);
         return  ResponseEntity.ok(ApiResponse.builder()
-                .message("Employee Deleted!")
+                .message("Employee deactivated.")
+                .build());
+    }
+
+    @PatchMapping("/{id}/password")
+    public ResponseEntity<ApiResponse> resetEmployeePassword(
+            @PathVariable Long id,
+            @jakarta.validation.Valid @RequestBody EmployeePasswordResetDto request
+    ) throws Exception {
+        employeeService.resetEmployeePassword(id, request.newPassword());
+        return ResponseEntity.ok(ApiResponse.builder()
+                .message("Employee password reset.")
                 .build());
     }
 

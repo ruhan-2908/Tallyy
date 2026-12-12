@@ -4,14 +4,15 @@ package com.tally.payload.dto;
 
 import com.tally.domain.PaymentType;
 
-import lombok.Builder;
-import lombok.Data;
+import lombok.*;
 
 import java.time.LocalDateTime;
 
 
 @Data
 @Builder
+@NoArgsConstructor
+@AllArgsConstructor
 public class RefundDto {
 
     private Long id;
@@ -19,6 +20,11 @@ public class RefundDto {
     private OrderDto orderDto;
     private Long orderId;
 
+    private Long productId;
+
+    private Integer quantity;
+
+    private Boolean returnToStock;
 
     private String reason;
 

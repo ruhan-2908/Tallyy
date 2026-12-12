@@ -1,5 +1,7 @@
 package com.tally.configuration;
 
+import com.tally.model.User;
+import com.tally.repository.UserRepository;
 import jakarta.servlet.*;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -13,9 +15,11 @@ import java.io.IOException;
 public class JWTValidator extends OncePerRequestFilter {
 
     private final JWTProvider jwtProvider;
+    private final UserRepository userRepository;
 
-    public JWTValidator(JWTProvider jwtProvider) {
+    public JWTValidator(JWTProvider jwtProvider, UserRepository userRepository) {
         this.jwtProvider = jwtProvider;
+        this.userRepository = userRepository;
     }
 
     @Override
@@ -24,6 +28,10 @@ public class JWTValidator extends OncePerRequestFilter {
         if (jwt != null) {
             try {
                 Authentication authentication = jwtProvider.getAuthenticationFromToken(jwt);
+                User user = userRepository.findByEmail(authentication.getName());
+                if (user == null || Boolean.FALSE.equals(user.getActive())) {
+                    throw new IllegalStateException("The account associated with this token is not active.");
+                }
                 SecurityContextHolder.getContext().setAuthentication(authentication);
             } catch (RuntimeException exception) {
                 SecurityContextHolder.clearContext();

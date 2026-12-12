@@ -38,7 +38,7 @@ public class Store {
     protected void onCreate()
     {
         createdAt = LocalDateTime.now();
-        status = StoreStatus.PENDING;
+        if (status == null) status = StoreStatus.PENDING;
     }
 
     @PreUpdate

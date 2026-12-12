@@ -12,6 +12,7 @@ public class UserMapper {
         userDto.setEmail(savedUser.getEmail());
         userDto.setPhone(savedUser.getPhone());
         userDto.setRole(savedUser.getRole());
+        userDto.setActive(savedUser.getActive() == null || savedUser.getActive());
         userDto.setCreatedAt(savedUser.getCreatedAt());
         userDto.setUpdatedAt(savedUser.getUpdatedAt());
         userDto.setLastLogin(savedUser.getLastLogin());

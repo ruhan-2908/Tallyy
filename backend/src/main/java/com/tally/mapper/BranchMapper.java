@@ -5,6 +5,7 @@ import com.tally.model.Store;
 import com.tally.payload.dto.BranchDto;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 
 public class BranchMapper {
     public static BranchDto toDTO(Branch branch)
@@ -15,7 +16,9 @@ public class BranchMapper {
                  .address(branch.getAddress())
                  .phone(branch.getPhone())
                  .email(branch.getEmail())
-                 .workingDays(branch.getWorkingDays())
+                 .workingDays(branch.getWorkingDays() == null
+                         ? null
+                         : new ArrayList<>(branch.getWorkingDays()))
                  .openTime(branch.getOpenTime())
                  .closeTime(branch.getCloseTime())
                  .createdAt(branch.getCreatedAt())

@@ -94,7 +94,7 @@ public class BranchServiceImpl implements BranchService {
         );
         User actor = userService.getCurrentUser();
         boolean allowed = management
-                ? StoreAccess.canManageBranch(actor, branch)
+                ? StoreAccess.canManageStore(actor, branch.getStore())
                 : StoreAccess.canAccessBranch(actor, branch);
         if (!allowed) {
             throw new AccessDeniedException("You do not have access to this branch.");

@@ -1,6 +1,7 @@
 package com.tally.service;
 
 import com.tally.domain.UserRole;
+import com.tally.domain.StoreStatus;
 import com.tally.model.Branch;
 import com.tally.model.Store;
 import com.tally.model.User;
@@ -15,6 +16,13 @@ public final class StoreAccess {
     public static boolean canAccessStore(User user, Store store) {
         if (user == null || store == null) return false;
         if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (!isOperational(store)) return false;
+        return belongsToStore(user, store);
+    }
+
+    public static boolean belongsToStore(User user, Store store) {
+        if (user == null || store == null) return false;
+        if (user.getRole() == UserRole.ROLE_ADMIN) return true;
         if (user.getRole() == UserRole.ROLE_STORE_ADMIN
                 && store.getStoreAdmin() != null
                 && Objects.equals(user.getId(), store.getStoreAdmin().getId())) return true;
@@ -25,6 +33,7 @@ public final class StoreAccess {
     public static boolean canManageStore(User user, Store store) {
         if (user == null || store == null) return false;
         if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (!isOperational(store)) return false;
         boolean sameStoreAdmin = user.getRole() == UserRole.ROLE_STORE_ADMIN
                 && store.getStoreAdmin() != null
                 && Objects.equals(user.getId(), store.getStoreAdmin().getId());
@@ -37,6 +46,7 @@ public final class StoreAccess {
     public static boolean canAccessBranch(User user, Branch branch) {
         if (user == null || branch == null) return false;
         if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (!isOperational(branch.getStore())) return false;
         if (user.getRole() == UserRole.ROLE_BRANCH_CASHIER
                 || user.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
             return user.getBranch() != null
@@ -48,6 +58,7 @@ public final class StoreAccess {
     public static boolean canManageBranch(User user, Branch branch) {
         if (user == null || branch == null) return false;
         if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (!isOperational(branch.getStore())) return false;
         if (user.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
             return user.getBranch() != null
                     && Objects.equals(user.getBranch().getId(), branch.getId());
@@ -58,5 +69,9 @@ public final class StoreAccess {
     private static Store getStore(User user) {
         if (user.getStore() != null) return user.getStore();
         return user.getBranch() == null ? null : user.getBranch().getStore();
+    }
+
+    public static boolean isOperational(Store store) {
+        return store != null && (store.getStatus() == null || store.getStatus() == StoreStatus.ACTIVE);
     }
 }

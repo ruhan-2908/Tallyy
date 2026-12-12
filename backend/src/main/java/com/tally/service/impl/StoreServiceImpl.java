@@ -55,7 +55,7 @@ public class StoreServiceImpl implements StoreService {
     @Transactional(readOnly = true)
     public StoreDto getStoreById(Long id) throws UserException {
         Store store = getStore(id);
-        if (!StoreAccess.canAccessStore(userService.getCurrentUser(), store)) {
+        if (!StoreAccess.belongsToStore(userService.getCurrentUser(), store)) {
             throw new AccessDeniedException("You do not have access to this store.");
         }
         return StoreMapper.toDTO(store);
@@ -86,8 +86,13 @@ public class StoreServiceImpl implements StoreService {
     public StoreDto updateStore(Long id, StoreDto storeDto) throws UserException {
         User currentUser = userService.getCurrentUser();
         Store store = getStore(id);
-        if (!StoreAccess.canManageStore(currentUser, store)) {
-            throw new AccessDeniedException("You cannot update this store.");
+        if (currentUser.getRole() != UserRole.ROLE_STORE_ADMIN
+                || store.getStoreAdmin() == null
+                || !java.util.Objects.equals(currentUser.getId(), store.getStoreAdmin().getId())) {
+            throw new AccessDeniedException("Only the store owner can update store details.");
+        }
+        if (!StoreAccess.isOperational(store)) {
+            throw new AccessDeniedException("This store is not active and cannot be changed.");
         }
         if (storeDto.getBrand() != null && !storeDto.getBrand().isBlank()) {
             store.setBrand(storeDto.getBrand().trim());
@@ -129,7 +134,7 @@ public class StoreServiceImpl implements StoreService {
         if (store == null) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No store is assigned to this account.");
         }
-        if (!StoreAccess.canAccessStore(currentUser, store)) {
+        if (!StoreAccess.belongsToStore(currentUser, store)) {
             throw new AccessDeniedException("You do not have access to this store.");
         }
         return StoreMapper.toDTO(store);

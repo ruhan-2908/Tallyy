@@ -30,6 +30,8 @@ public class UserDto {
 
     private UserRole role;
 
+    private Boolean active;
+
     private Long branchId;
 
     private Long storeId;

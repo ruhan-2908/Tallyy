@@ -2,6 +2,7 @@ package com.tally.service.impl;
 
 import com.tally.domain.OrderStatus;
 import com.tally.domain.PaymentType;
+import com.tally.domain.DiscountType;
 import com.tally.mapper.OrderMapper;
 import com.tally.model.Branch;
 import com.tally.model.Customer;
@@ -29,6 +30,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -64,6 +66,7 @@ public class OrderServiceImpl implements OrderService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An order must contain at least one product.");
         }
 
+        Store store = branch.getStore();
         Customer customer = null;
         Long customerId = orderDto.getCustomerId();
         if (customerId == null && orderDto.getCustomer() != null) {
@@ -73,20 +76,28 @@ public class OrderServiceImpl implements OrderService {
             customer = customerRepository.findById(customerId).orElseThrow(
                     () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found.")
             );
+            if (store == null || customer.getStore() == null
+                    || !Objects.equals(store.getId(), customer.getStore().getId())) {
+                throw new AccessDeniedException("The selected customer does not belong to this store.");
+            }
         }
 
+        String note = orderDto.getNote() == null ? null : orderDto.getNote().trim();
+        if (note != null && note.length() > 500) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Order notes must be 500 characters or fewer.");
+        }
         Order order = Order.builder()
                 .branch(branch)
                 .cashier(cashier)
                 .customer(customer)
                 .paymentType(orderDto.getPaymentType())
+                .note(note == null || note.isBlank() ? null : note)
                 .status(OrderStatus.COMPLETED)
                 .build();
 
         Set<Long> productIds = new HashSet<>();
         List<OrderItem> orderItems = new ArrayList<>();
-        BigDecimal total = BigDecimal.ZERO;
-        Store store = branch.getStore();
+        BigDecimal subtotal = BigDecimal.ZERO;
         for (OrderItemDto requestedItem : requestedItems) {
             if (requestedItem.getProductId() == null
                     || requestedItem.getQuantity() == null
@@ -104,7 +115,8 @@ public class OrderServiceImpl implements OrderService {
                 throw new AccessDeniedException("The selected product does not belong to this branch's store.");
             }
 
-            Inventory inventory = inventoryRepository.findByProductIdAndBranchId(product.getId(), branch.getId());
+            Inventory inventory = inventoryRepository.findByProductAndBranchForUpdate(product.getId(), branch.getId())
+                    .orElse(null);
             if (inventory == null || inventory.getQuantity() < requestedItem.getQuantity()) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "There is not enough stock for " + product.getName() + ".");
             }
@@ -113,8 +125,9 @@ public class OrderServiceImpl implements OrderService {
             inventoryRepository.save(inventory);
 
             BigDecimal lineTotal = BigDecimal.valueOf(product.getSellingPrice())
-                    .multiply(BigDecimal.valueOf(requestedItem.getQuantity()));
-            total = total.add(lineTotal);
+                    .multiply(BigDecimal.valueOf(requestedItem.getQuantity()))
+                    .setScale(2, RoundingMode.HALF_UP);
+            subtotal = subtotal.add(lineTotal);
             orderItems.add(OrderItem.builder()
                     .product(product)
                     .quantity(requestedItem.getQuantity())
@@ -122,6 +135,36 @@ public class OrderServiceImpl implements OrderService {
                     .order(order)
                     .build());
         }
+        subtotal = subtotal.setScale(2, RoundingMode.HALF_UP);
+        DiscountType discountType = orderDto.getDiscountType();
+        double requestedDiscountValue = orderDto.getDiscountValue() == null ? 0.0 : orderDto.getDiscountValue();
+        if (!Double.isFinite(requestedDiscountValue) || requestedDiscountValue < 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Discount must be a non-negative number.");
+        }
+        BigDecimal discountValue = BigDecimal.valueOf(requestedDiscountValue);
+        if (requestedDiscountValue > 0 && discountType == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose whether the discount is a percentage or rupees.");
+        }
+        BigDecimal discountAmount = BigDecimal.ZERO;
+        if (discountType == DiscountType.PERCENTAGE) {
+            if (discountValue.compareTo(BigDecimal.valueOf(100)) > 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Percentage discounts cannot exceed 100%.");
+            }
+            discountAmount = subtotal.multiply(discountValue)
+                    .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        } else if (discountType == DiscountType.RUPEES) {
+            discountAmount = discountValue.setScale(2, RoundingMode.HALF_UP);
+            if (discountAmount.compareTo(subtotal) > 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Discount cannot exceed the order subtotal.");
+            }
+        } else if (discountValue.signum() > 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported discount type.");
+        }
+        BigDecimal total = subtotal.subtract(discountAmount).setScale(2, RoundingMode.HALF_UP);
+        order.setSubtotalAmount(subtotal.doubleValue());
+        order.setDiscountType(discountType);
+        order.setDiscountValue(discountValue.doubleValue());
+        order.setDiscountAmount(discountAmount.doubleValue());
         order.setTotalAmount(total.doubleValue());
         order.setItems(orderItems);
         return OrderMapper.toDTO(orderRepository.save(order));

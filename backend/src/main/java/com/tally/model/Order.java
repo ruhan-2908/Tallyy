@@ -2,6 +2,7 @@ package com.tally.model;
 
 
 import com.tally.domain.PaymentType;
+import com.tally.domain.OrderStatus;
 import jakarta.persistence.*;
 import lombok.*;
 
@@ -41,7 +42,12 @@ public class Order {
     @OneToMany(mappedBy = "order", cascade = CascadeType.ALL)
     private List<OrderItem> items;
 
+    @Enumerated(EnumType.STRING)
     private PaymentType paymentType;
+
+    @Enumerated(EnumType.STRING)
+    @Builder.Default
+    private OrderStatus status = OrderStatus.COMPLETED;
 
     @PrePersist
     protected void onCreate()

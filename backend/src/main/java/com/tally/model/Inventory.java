@@ -7,6 +7,7 @@ import java.time.LocalDateTime;
 
 
 @Entity
+@Table(uniqueConstraints = @UniqueConstraint(columnNames = {"branch_id", "product_id"}))
 @Getter
 @Setter
 @NoArgsConstructor

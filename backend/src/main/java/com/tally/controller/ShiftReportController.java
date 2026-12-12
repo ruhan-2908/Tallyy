@@ -60,7 +60,7 @@ public class ShiftReportController {
     }
 
     @GetMapping("/branch/{branchId}")
-    public ResponseEntity<ShiftReportDto> getShiftReportByBranch(@PathVariable Long branchId)
+    public ResponseEntity<List<ShiftReportDto>> getShiftReportByBranch(@PathVariable Long branchId)
             throws Exception
     {
         return ResponseEntity.ok(

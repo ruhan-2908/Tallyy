@@ -2,8 +2,8 @@ package com.tally.mapper;
 
 import com.tally.model.Order;
 import com.tally.payload.dto.OrderDto;
-import com.tally.payload.dto.OrderItemDto;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 public class OrderMapper {
@@ -13,23 +13,13 @@ public class OrderMapper {
                 .id(order.getId())
                 .totalAmount(order.getTotalAmount())
                 .createdAt(order.getCreatedAt())
-                .branchId(order.getBranch().getId())
+                .branchId(order.getBranch() == null ? null : order.getBranch().getId())
                 .cashier(UserMapper.toDTO(order.getCashier()))
-                .customer(order.getCustomer())
+                .customer(CustomerMapper.toDTO(order.getCustomer()))
                 .paymentType(order.getPaymentType())
-                .items(order.getItems().stream().map(OrderItemMapper::toDTO).collect(Collectors.toList()))
-                .build();
-    }
-
-    public static Order toEntity(OrderDto orderDto)
-    {
-        return Order.builder()
-                .totalAmount(orderDto.getTotalAmount())
-                .createdAt(orderDto.getCreatedAt())
-                .branch(orderDto.getBranch())
-                .cashier(orderDto.getCashier())
-                .paymentType(orderDto.getPaymentType())
-                .items(orderDto.getItems())
+                .status(order.getStatus())
+                .items(order.getItems() == null ? List.of()
+                        : order.getItems().stream().map(OrderItemMapper::toDTO).collect(Collectors.toList()))
                 .build();
     }
 }

@@ -39,6 +39,7 @@ public class Refund {
 
     private LocalDateTime createdAt;
 
+    @Enumerated(EnumType.STRING)
     private PaymentType paymentType;
 
 

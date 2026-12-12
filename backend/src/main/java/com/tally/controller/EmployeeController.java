@@ -38,15 +38,14 @@ public class EmployeeController {
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<User> updateEmployee(@RequestBody UserDto userDto,
+    public ResponseEntity<UserDto> updateEmployee(@RequestBody UserDto userDto,
                                                   @PathVariable Long id)
             throws Exception
     {
-        User employee = employeeService.updateEmployee(id,userDto);
-        return ResponseEntity.ok(employee);
+        return ResponseEntity.ok(employeeService.updateEmployee(id,userDto));
     }
 
-    @DeleteMapping
+    @DeleteMapping("/{id}")
     public ResponseEntity<ApiResponse> deleteEmployee(@PathVariable Long id)
             throws  Exception
     {

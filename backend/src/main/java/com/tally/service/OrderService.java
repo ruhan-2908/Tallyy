@@ -15,7 +15,7 @@ public interface OrderService {
                                      Long cashierId,
                                      PaymentType paymentType,
                                      OrderStatus orderStatus) throws Exception;
-    List<OrderDto> getOrderByCashier(Long cashierId);
+    List<OrderDto> getOrderByCashier(Long cashierId) throws Exception;
     void deleteOrder(Long id) throws Exception;
     List<OrderDto> getTodayOrdersByBranch(Long branchId) throws  Exception;
     List<OrderDto> getOrdersByCustomerId(Long customerId) throws Exception;

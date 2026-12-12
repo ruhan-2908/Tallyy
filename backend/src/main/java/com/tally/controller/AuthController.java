@@ -6,32 +6,28 @@ import com.tally.payload.dto.UserDto;
 import com.tally.payload.response.AuthResponse;
 import com.tally.service.AuthService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
-
-
+import org.springframework.validation.annotation.Validated;
+import org.springframework.web.bind.annotation.*;
+import jakarta.validation.Valid;
 
 @RestController
 @RequiredArgsConstructor
 @RequestMapping("/auth")
+@Validated
 public class AuthController {
 
-    @Autowired
-    private AuthService authService;
+    private final AuthService authService;
 
     // -> /auth/signup
     @PostMapping("/signup")
-    public ResponseEntity<AuthResponse> signupHandler(@RequestBody UserDto userDto) throws UserException {
+    public ResponseEntity<AuthResponse> signupHandler(@Valid @RequestBody UserDto userDto) throws UserException {
         return ResponseEntity.ok(authService.signup(userDto));
     }
 
     // -> /auth/login
     @PostMapping("/login")
-    public ResponseEntity<AuthResponse> loginHandler(@RequestBody UserDto userDto) throws UserException {
+    public ResponseEntity<AuthResponse> loginHandler(@Valid @RequestBody UserDto userDto) throws UserException {
         return ResponseEntity.ok(authService.login(userDto));
     }
 }

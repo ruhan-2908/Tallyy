@@ -3,18 +3,32 @@ package com.tally.configuration;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.stereotype.Service;
 import javax.crypto.SecretKey;
+import java.nio.charset.StandardCharsets;
 import java.util.Collection;
 import java.util.Date;
 import java.util.HashSet;
+import java.util.List;
 
 
 @Service
 public class JWTProvider {
-    static SecretKey key = Keys.hmacShaKeyFor(JWTConstants.JWT_SECRET.getBytes());
+    private final SecretKey key;
+
+    public JWTProvider(@Value("${app.jwt.secret}") String secret) {
+        byte[] secretBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (secretBytes.length < 32) {
+            throw new IllegalStateException("JWT_SECRET must contain at least 32 bytes.");
+        }
+        this.key = Keys.hmacShaKeyFor(secretBytes);
+    }
+
     public String generateToken(Authentication authentication)
     {
         Collection<? extends GrantedAuthority> authorities = authentication.getAuthorities();
@@ -22,22 +36,45 @@ public class JWTProvider {
 
         return Jwts.builder()
                 .issuedAt(new Date())
-                .expiration(new Date(new Date().getTime()+86400000))
+                .expiration(new Date(System.currentTimeMillis() + 86400000))
                 .claim("email",authentication.getName())
                 .claim("authorities",roles)
                 .signWith(key)
                 .compact();
     }
-    public String getEmailFromToken(String jwt)
+
+    public String getEmailFromToken(String authorizationHeader)
     {
-        jwt = jwt.substring(7);
-        Claims claims = Jwts.parser()
+        return parseClaims(authorizationHeader).get("email", String.class);
+    }
+
+    public Authentication getAuthenticationFromToken(String authorizationHeader) {
+        Claims claims = parseClaims(authorizationHeader);
+        String email = claims.get("email", String.class);
+        String authorities = claims.get("authorities", String.class);
+        if (email == null || authorities == null) {
+            throw new IllegalArgumentException("JWT is missing required claims.");
+        }
+        List<GrantedAuthority> grantedAuthorities =
+                AuthorityUtils.commaSeparatedStringToAuthorityList(authorities);
+        return new UsernamePasswordAuthenticationToken(email, null, grantedAuthorities);
+    }
+
+    private Claims parseClaims(String authorizationHeader) {
+        if (authorizationHeader == null || !authorizationHeader.startsWith("Bearer ")) {
+            throw new IllegalArgumentException("Authorization header must use the Bearer scheme.");
+        }
+        String token = authorizationHeader.substring(7).trim();
+        if (token.isEmpty()) {
+            throw new IllegalArgumentException("Bearer token is empty.");
+        }
+        return Jwts.parser()
                 .verifyWith(key)
                 .build()
-                .parseSignedClaims(jwt)
+                .parseSignedClaims(token)
                 .getPayload();
-        return String.valueOf(claims.get("email"));
     }
+
     public String populateAuthorities(Collection<? extends GrantedAuthority> authorities)
     {
         HashSet<String> set = new HashSet<>();

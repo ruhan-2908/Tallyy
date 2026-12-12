@@ -2,17 +2,13 @@ package com.tally.payload.dto;
 
 
 import com.tally.domain.PaymentType;
-import com.tally.model.Branch;
-import com.tally.model.Customer;
-import com.tally.model.OrderItem;
-import com.tally.model.User;
+import com.tally.domain.OrderStatus;
 import lombok.*;
 
 import java.time.LocalDateTime;
 import java.util.List;
 
 @Data
-@RequiredArgsConstructor
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
@@ -33,9 +29,11 @@ public class OrderDto {
 //    private PaymentType paymentType;
     private Long customerId;
 
-    private Customer customer;
+    private CustomerDto customer;
 
     private PaymentType paymentType;
+
+    private OrderStatus status;
 
     private List<OrderItemDto> items;
 

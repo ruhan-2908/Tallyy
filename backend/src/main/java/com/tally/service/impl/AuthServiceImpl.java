@@ -8,20 +8,17 @@ import com.tally.payload.response.AuthResponse;
 import com.tally.repository.UserRepository;
 import com.tally.service.AuthService;
 import com.tally.mapper.UserMapper;
+import com.tally.domain.UserRole;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
-import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.util.Collection;
-import java.util.Date;
+import java.util.Locale;
 
 
 @Service
@@ -35,24 +32,28 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public AuthResponse signup(UserDto userDto) throws UserException {
-        User user = userRepository.findByEmail(userDto.getEmail());
+        String email = normalizeEmail(userDto.getEmail());
+        if (userDto.getFullName() == null || userDto.getFullName().isBlank()) {
+            throw new UserException("Full name is required.");
+        }
+        User user = userRepository.findByEmail(email);
         if(user != null)
         {
             throw new UserException("User already exists!");
         }
 
         User newUser = new User();
-        newUser.setFullName(userDto.getFullName());
-        newUser.setEmail(userDto.getEmail());
+        newUser.setFullName(userDto.getFullName().trim());
+        newUser.setEmail(email);
         newUser.setPhone(userDto.getPhone());
-        newUser.setRole(userDto.getRole());
+        newUser.setRole(UserRole.ROLE_STORE_ADMIN);
         newUser.setPassword(passwordEncoder.encode(userDto.getPassword()));
         newUser.setCreatedAt(LocalDateTime.now());
         newUser.setUpdatedAt(LocalDateTime.now());
         newUser.setLastLogin(LocalDateTime.now());
 
         User savedUser = userRepository.save(newUser);
-        Authentication authentication = new UsernamePasswordAuthenticationToken(userDto.getEmail(),userDto.getPassword());
+        Authentication authentication = authenticate(email, userDto.getPassword());
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
         String jwt = jwtProvider.generateToken(authentication);
@@ -67,17 +68,14 @@ public class AuthServiceImpl implements AuthService {
 
     @Override
     public AuthResponse login(UserDto userDto) throws UserException {
-        String email = userDto.getEmail();
+        String email = normalizeEmail(userDto.getEmail());
         String password = userDto.getPassword();
         Authentication authentication = authenticate(email,password);
         SecurityContextHolder.getContext().setAuthentication(authentication);
 
-        Collection<? extends GrantedAuthority> authorities = authentication.getAuthorities();
-
-        String roles = authorities.iterator().next().getAuthority();
-
         User user = userRepository.findByEmail(email);
         user.setLastLogin(LocalDateTime.now());
+        user.setUpdatedAt(LocalDateTime.now());
         userRepository.save(user);
         String jwt = jwtProvider.generateToken(authentication);
         AuthResponse authResponse = new AuthResponse();
@@ -90,10 +88,6 @@ public class AuthServiceImpl implements AuthService {
 
     private Authentication authenticate(String email, String password) throws UserException {
         UserDetails userDetails = customUserImplementation.loadUserByUsername(email);
-        if (userDetails == null)
-        {
-            throw new UserException("User does not exist" + email);
-        }
 
         if(!passwordEncoder.matches(password,userDetails.getPassword()))
         {
@@ -102,5 +96,9 @@ public class AuthServiceImpl implements AuthService {
 
         return new UsernamePasswordAuthenticationToken(userDetails,null,userDetails.getAuthorities());
 
+    }
+
+    private String normalizeEmail(String email) {
+        return email == null ? "" : email.trim().toLowerCase(Locale.ROOT);
     }
 }

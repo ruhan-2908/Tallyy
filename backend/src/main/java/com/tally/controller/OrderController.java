@@ -55,7 +55,7 @@ public class OrderController {
     }
 
     @GetMapping("/recent/{branchId}")
-    public ResponseEntity<List<OrderDto>> getRecentOrder(@PathVariable Long id) throws Exception {
-        return ResponseEntity.ok(orderService.getTop5RecentOrdersByBranchId(id));
+    public ResponseEntity<List<OrderDto>> getRecentOrder(@PathVariable Long branchId) throws Exception {
+        return ResponseEntity.ok(orderService.getTop5RecentOrdersByBranchId(branchId));
     }
 }

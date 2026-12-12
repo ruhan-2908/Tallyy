@@ -12,7 +12,7 @@ import java.util.List;
 public interface StoreService {
     StoreDto createStore(StoreDto storeDto, User user);
     StoreDto getStoreById(Long id) throws UserException;
-    List<StoreDto> getAllStores();
+    List<StoreDto> getAllStores() throws UserException;
     StoreDto getStoreByAdmin() throws UserException;
     StoreDto updateStore(Long id, StoreDto storeDto) throws UserException;
     void deleteStore(Long id) throws UserException;

@@ -7,6 +7,7 @@ import com.tally.model.Store;
 public class StoreMapper {
     public static StoreDto toDTO(Store store)
     {
+        if (store == null) return null;
         StoreDto storeDto = new StoreDto();
         storeDto.setId(store.getId());
         storeDto.setBrand(store.getBrand());

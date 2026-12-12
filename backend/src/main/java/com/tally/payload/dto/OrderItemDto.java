@@ -4,7 +4,6 @@ package com.tally.payload.dto;
 import lombok.*;
 
 @Data
-@RequiredArgsConstructor
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor

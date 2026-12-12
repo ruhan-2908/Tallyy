@@ -1,14 +1,14 @@
 package com.tally.service;
 
-import com.tally.model.Customer;
+import com.tally.payload.dto.CustomerDto;
 
 import java.util.List;
 
 public interface CustomerService {
-    Customer createCustomer(Customer customer);
-    Customer updateCustomer(Long id, Customer customer) throws Exception;
+    CustomerDto createCustomer(CustomerDto customer) throws Exception;
+    CustomerDto updateCustomer(Long id, CustomerDto customer) throws Exception;
     void deleteCustomer(Long id) throws Exception;
-    Customer getCustomer(Long id) throws Exception;
-    List<Customer> getAllCustomers() throws Exception;
-    List<Customer> searchCustomers(String keyword) throws  Exception;
+    CustomerDto getCustomer(Long id) throws Exception;
+    List<CustomerDto> getAllCustomers() throws Exception;
+    List<CustomerDto> searchCustomers(String keyword) throws  Exception;
 }

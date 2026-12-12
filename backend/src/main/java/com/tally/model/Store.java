@@ -10,7 +10,6 @@ import java.time.LocalDateTime;
 @Setter
 @AllArgsConstructor
 @NoArgsConstructor
-@EqualsAndHashCode
 public class Store {
     @Id
     @GeneratedValue(strategy = GenerationType.AUTO)
@@ -29,6 +28,7 @@ public class Store {
 
     private String storeType;
 
+    @Enumerated(EnumType.STRING)
     private StoreStatus status;
 
     @Embedded

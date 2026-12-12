@@ -7,11 +7,8 @@ import java.util.List;
 
 public interface BranchService {
 
-    //can remove those parameter - "user" , made a mistake while coding at first,
-    // lazy to remove those now
-    //in the controller marked as null
     BranchDto createBranch(BranchDto branchDto, User user) throws UserException;
-    List<BranchDto> getAllBranchesByStoreId(Long storeId);
+    List<BranchDto> getAllBranchesByStoreId(Long storeId) throws Exception;
     BranchDto updateBranch(Long branchId, BranchDto branchDto, User user) throws Exception;
     BranchDto getBranchById(Long branchId) throws Exception;
     void deleteBranch(Long branchId) throws Exception;

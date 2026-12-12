@@ -41,7 +41,7 @@ public class StoreController {
     @GetMapping
     public ResponseEntity<List<StoreDto>> getAllStores(
             @RequestHeader("Authorization") String jwt
-    )
+    ) throws UserException
     {
         return ResponseEntity.ok(storeService.getAllStores());
     }
@@ -57,7 +57,7 @@ public class StoreController {
         return ResponseEntity.ok(storeService.getStoreByEmployee());
     }
 
-    @PutMapping("{id}")
+    @PutMapping("/{id}")
     public ResponseEntity<StoreDto> updateStore(
             @PathVariable Long id,
             @RequestBody StoreDto storeDto

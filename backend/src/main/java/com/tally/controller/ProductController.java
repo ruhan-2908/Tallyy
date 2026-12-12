@@ -35,7 +35,8 @@ public class ProductController {
                                                          @RequestHeader("Authorization") String jwt)
             throws Exception
     {
-        return ResponseEntity.ok(productService.getProductsByStoreId(storeId));
+        User user = userService.getUserFromJwtToken(jwt);
+        return ResponseEntity.ok(productService.getProductsByStoreId(storeId, user));
     }
     @PatchMapping("/{id}")
     public ResponseEntity<ProductDto> update(@PathVariable Long id,
@@ -65,7 +66,8 @@ public class ProductController {
                                                    @RequestHeader("Authorization") String jwt)
             throws Exception
     {
-        return ResponseEntity.ok(productService.searchByKeyword(storeId,keyword));
+        User user = userService.getUserFromJwtToken(jwt);
+        return ResponseEntity.ok(productService.searchByKeyword(storeId,keyword,user));
     }
 
 }

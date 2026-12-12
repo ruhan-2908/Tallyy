@@ -1,31 +1,32 @@
 package com.tally.controller;
 
 
-import com.tally.model.Customer;
 import com.tally.payload.response.ApiResponse;
+import com.tally.payload.dto.CustomerDto;
 import com.tally.service.CustomerService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
+import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping("/api/cutomers")
+@RequestMapping({"/api/customers", "/api/cutomers"})
 public class CustomerController {
 
     private final CustomerService customerService;
 
     @PostMapping
-    public ResponseEntity<Customer> create(@RequestBody Customer customer)
+    public ResponseEntity<CustomerDto> create(@Valid @RequestBody CustomerDto customer) throws Exception
     {
         return ResponseEntity.ok(customerService.createCustomer(customer));
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<Customer> update(@PathVariable Long id,
-                                           @RequestBody Customer customer) throws Exception {
+    public ResponseEntity<CustomerDto> update(@PathVariable Long id,
+                                           @Valid @RequestBody CustomerDto customer) throws Exception {
         return ResponseEntity.ok(customerService.updateCustomer(id,customer));
     }
     
@@ -38,13 +39,13 @@ public class CustomerController {
     }
 
     @GetMapping
-    public ResponseEntity<List<Customer>> getAll() throws Exception
+    public ResponseEntity<List<CustomerDto>> getAll() throws Exception
     {
         return ResponseEntity.ok(customerService.getAllCustomers());
     }
 
     @GetMapping("/search")
-    public ResponseEntity<List<Customer>> search(@RequestParam String q)
+    public ResponseEntity<List<CustomerDto>> search(@RequestParam String q)
             throws  Exception
     {
         return ResponseEntity.ok(customerService.searchCustomers(q));

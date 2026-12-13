@@ -1,6 +1,7 @@
 package com.tally.service.impl;
 
 import com.tally.domain.PaymentType;
+import com.tally.domain.UserRole;
 import com.tally.mapper.ShiftReportMapper;
 import com.tally.model.*;
 import com.tally.payload.dto.ShiftReportDto;
@@ -10,6 +11,7 @@ import com.tally.repository.RefundRepository;
 import com.tally.repository.ShiftReportRepository;
 import com.tally.repository.UserRepository;
 import com.tally.service.ShiftReportService;
+import com.tally.service.AccessGuard;
 import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -32,12 +34,18 @@ public class ShiftReportServiceImpl implements ShiftReportService {
     private final OrderRepository orderRepository;
     private final UserRepository userRepository;
     private final BranchRepository branchRepository;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public ShiftReportDto startShift() throws Exception {
         User currentUser = userService.getCurrentUser();
         requireCashier(currentUser);
+        Branch branch = currentUser.getBranch();
+        if (branch == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The cashier is not assigned to a branch.");
+        }
+        accessGuard.requireBranchAccess(currentUser, branch);
         LocalDateTime shiftStart = LocalDateTime.now();
 
         LocalDateTime startOfDay = shiftStart.withHour(0).withMinute(0).withSecond(0);
@@ -46,10 +54,6 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         if(existing.isPresent())
         {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Shift has already started today.");
-        }
-        Branch branch = currentUser.getBranch();
-        if (branch == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The cashier is not assigned to a branch.");
         }
         ShiftReport shiftReport = ShiftReport.builder()
                 .cashier(currentUser)
@@ -68,22 +72,9 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         ShiftReport shiftReport = shiftReportRepository.findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(currentUser)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No active shift was found."));
         shiftReport.setShiftEnd(LocalDateTime.now());
-        List<Refund> refunds = refundRepository.findByCashierIdAndCreatedAtBetween(currentUser.getId(),shiftReport.getShiftStart(),shiftReport.getShiftEnd());
-        double totalRefunds = refunds.stream().mapToDouble(refund -> refund.getAmount()!=null ?refund.getAmount():0.0).sum();
-        List<Order> orders = orderRepository.findByCashierAndCreatedAtBetween(currentUser,shiftReport.getShiftStart(),shiftReport.getShiftEnd());
-        double totalSales = orders.stream().mapToDouble(Order::getTotalAmount).sum();
-
-        int totalOrders = orders.size();
-        double netSales = totalSales - totalRefunds;
-        shiftReport.setTotalRefunds(totalRefunds);
-        shiftReport.setTotalSales(totalSales);
-        shiftReport.setTotalOrders(totalOrders);
-        shiftReport.setNetSale(netSales);
-        shiftReport.setRecentOrders(getRecentOrders(orders));
-        shiftReport.setTopSellingProducts(getTopSellingProducts(orders));
-        shiftReport.setPaymentSummaries(getPaymentSummaries(orders,totalSales));
-        shiftReport.setRefunds(refunds);
-
+        populateReport(shiftReport);
+        shiftReport.getRefunds().forEach(refund -> refund.setShiftReport(shiftReport));
+        refundRepository.saveAll(shiftReport.getRefunds());
         ShiftReport savedReport = shiftReportRepository.save(shiftReport);
         return ShiftReportMapper.toDTO(savedReport);
     }
@@ -122,6 +113,7 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         return productSalesMap.entrySet().stream()
                 .sorted((a,b) -> b.getValue().compareTo(a.getValue()))
                 .map(Map.Entry::getKey)
+                .limit(5)
                 .collect(Collectors.toList());
     }
 
@@ -138,7 +130,8 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         ShiftReport report = shiftReportRepository.findById(id).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift report not found.")
         );
-        requireBranchAccess(report.getBranch());
+        requireShiftReportAccess(userService.getCurrentUser(), report);
+        populateReport(report);
         return ShiftReportMapper.toDTO(report);
     }
 
@@ -147,7 +140,8 @@ public class ShiftReportServiceImpl implements ShiftReportService {
     public List<ShiftReportDto> getAllShiftReports() throws Exception {
         User actor = userService.getCurrentUser();
         return shiftReportRepository.findAll().stream()
-                .filter(report -> StoreAccess.canAccessBranch(actor, report.getBranch()))
+                .filter(report -> canReadShiftReport(actor, report))
+                .map(this::populateReport)
                 .map(ShiftReportMapper::toDTO)
                 .collect(Collectors.toList());
     }
@@ -158,8 +152,11 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         Branch branch = branchRepository.findById(branchId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found.")
         );
-        requireBranchAccess(branch);
+        User actor = userService.getCurrentUser();
+        accessGuard.requireBranchAccess(actor, branch);
         return shiftReportRepository.findByBranchId(branchId).stream()
+                .filter(report -> canReadShiftReport(actor, report))
+                .map(this::populateReport)
                 .map(ShiftReportMapper::toDTO)
                 .collect(Collectors.toList());
     }
@@ -170,16 +167,20 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         User cashier = userRepository.findById(cashierId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cashier not found.")
         );
-        if (cashier.getBranch() == null || !StoreAccess.canAccessBranch(userService.getCurrentUser(), cashier.getBranch())) {
+        User actor = userService.getCurrentUser();
+        requireCashierOwnReport(actor, cashierId);
+        if (cashier.getBranch() == null) {
             throw new AccessDeniedException("You do not have access to this cashier's shift reports.");
         }
+        accessGuard.requireBranchAccess(actor, cashier.getBranch());
         return shiftReportRepository.findByCashierId(cashierId).stream()
+                .map(this::populateReport)
                 .map(ShiftReportMapper::toDTO)
                 .collect(Collectors.toList());
     }
 
     @Override
-    @Transactional
+    @Transactional(readOnly = true)
     public ShiftReportDto getCurrentShiftProgress(Long cashierId) throws Exception {
 
         User currentUser = userService.getCurrentUser();
@@ -194,28 +195,12 @@ public class ShiftReportServiceImpl implements ShiftReportService {
                     .findByCashierAndShiftStartBetween(currentUser, startOfDay, endOfDay)
                     .filter(report -> report.getShiftEnd() != null)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No shift was found for today."));
+            populateReport(closedShift);
             return ShiftReportMapper.toDTO(closedShift);
         }
         ShiftReport shiftReport = activeShift.get();
-        LocalDateTime now = LocalDateTime.now();
-        List<Order> orders = orderRepository.findByCashierAndCreatedAtBetween(currentUser, shiftReport.getShiftStart(),now);
-        List<Refund> refunds = refundRepository.findByCashierIdAndCreatedAtBetween(currentUser.getId(),shiftReport.getShiftStart(),now);
-        double totalRefunds = refunds.stream().mapToDouble(refund -> refund.getAmount()!=null ?refund.getAmount():0.0).sum();
-        double totalSales = orders.stream().mapToDouble(Order::getTotalAmount).sum();
-
-        int totalOrders = orders.size();
-        double netSales = totalSales - totalRefunds;
-        shiftReport.setTotalRefunds(totalRefunds);
-        shiftReport.setTotalSales(totalSales);
-        shiftReport.setTotalOrders(totalOrders);
-        shiftReport.setNetSale(netSales);
-        shiftReport.setRecentOrders(getRecentOrders(orders));
-        shiftReport.setTopSellingProducts(getTopSellingProducts(orders));
-        shiftReport.setPaymentSummaries(getPaymentSummaries(orders,totalSales));
-        shiftReport.setRefunds(refunds);
-
-        ShiftReport savedReport = shiftReportRepository.save(shiftReport);
-        return ShiftReportMapper.toDTO(savedReport);
+        populateReport(shiftReport);
+        return ShiftReportMapper.toDTO(shiftReport);
     }
 
     @Override
@@ -225,16 +210,39 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         User cashier = userRepository.findById(cashierId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Cashier not found.")
         );
-        if (cashier.getBranch() == null || !StoreAccess.canAccessBranch(userService.getCurrentUser(), cashier.getBranch())) {
+        User actor = userService.getCurrentUser();
+        requireCashierOwnReport(actor, cashierId);
+        if (cashier.getBranch() == null) {
             throw new AccessDeniedException("You do not have access to this cashier's shift report.");
         }
+        accessGuard.requireBranchAccess(actor, cashier.getBranch());
         LocalDateTime start = date.withHour(0).withMinute(0).withSecond(0);
         LocalDateTime end = date.withHour(23).withMinute(59).withSecond(59);
 
         ShiftReport shiftReport = shiftReportRepository.findByCashierAndShiftStartBetween(cashier,start,end).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift report not found for this date.")
         );
+        populateReport(shiftReport);
         return ShiftReportMapper.toDTO(shiftReport);
+    }
+
+    private ShiftReport populateReport(ShiftReport report) {
+        LocalDateTime windowEnd = report.getShiftEnd() == null ? LocalDateTime.now() : report.getShiftEnd();
+        List<Order> orders = orderRepository.findByCashierAndCreatedAtBetween(
+                report.getCashier(), report.getShiftStart(), windowEnd);
+        List<Refund> refunds = refundRepository.findByCashierIdAndCreatedAtBetween(
+                report.getCashier().getId(), report.getShiftStart(), windowEnd);
+        double totalSales = orders.stream().mapToDouble(order -> order.getTotalAmount() == null ? 0 : order.getTotalAmount()).sum();
+        double totalRefunds = refunds.stream().mapToDouble(refund -> refund.getAmount() == null ? 0 : refund.getAmount()).sum();
+        report.setTotalSales(totalSales);
+        report.setTotalRefunds(totalRefunds);
+        report.setNetSale(totalSales - totalRefunds);
+        report.setTotalOrders(orders.size());
+        report.setPaymentSummaries(getPaymentSummaries(orders, totalSales));
+        report.setRecentOrders(getRecentOrders(orders));
+        report.setTopSellingProducts(getTopSellingProducts(orders));
+        report.setRefunds(refunds);
+        return report;
     }
 
     private void requireCashier(User user) {
@@ -243,9 +251,23 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         }
     }
 
-    private void requireBranchAccess(Branch branch) throws Exception {
-        if (!StoreAccess.canAccessBranch(userService.getCurrentUser(), branch)) {
-            throw new AccessDeniedException("You do not have access to this branch.");
+    private void requireShiftReportAccess(User actor, ShiftReport report) {
+        if (!canReadShiftReport(actor, report)) {
+            throw new AccessDeniedException("You do not have access to this shift report.");
+        }
+    }
+
+    private boolean canReadShiftReport(User actor, ShiftReport report) {
+        boolean isOwnCashierReport = actor.getRole() != UserRole.ROLE_BRANCH_CASHIER
+                || report.getCashier() != null
+                && Objects.equals(actor.getId(), report.getCashier().getId());
+        return isOwnCashierReport && StoreAccess.canAccessBranch(actor, report.getBranch());
+    }
+
+    private void requireCashierOwnReport(User actor, Long cashierId) {
+        if (actor.getRole() == UserRole.ROLE_BRANCH_CASHIER
+                && !Objects.equals(actor.getId(), cashierId)) {
+            throw new AccessDeniedException("Cashiers can only view their own shift reports.");
         }
     }
 }

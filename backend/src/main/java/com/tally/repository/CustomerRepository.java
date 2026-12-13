@@ -16,7 +16,8 @@ public interface CustomerRepository extends JpaRepository<Customer,Long> {
             select customer from Customer customer
             where customer.store.id = :storeId
               and (lower(customer.fullName) like lower(concat('%', :keyword, '%'))
-                or lower(coalesce(customer.email, '')) like lower(concat('%', :keyword, '%')))
+                or lower(coalesce(customer.email, '')) like lower(concat('%', :keyword, '%'))
+                or lower(coalesce(customer.phone, '')) like lower(concat('%', :keyword, '%')))
             """)
     List<Customer> searchByStoreAndKeyword(
             @Param("storeId") Long storeId,

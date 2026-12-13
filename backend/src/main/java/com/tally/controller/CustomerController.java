@@ -13,7 +13,7 @@ import java.util.List;
 
 @RestController
 @RequiredArgsConstructor
-@RequestMapping({"/api/customers", "/api/cutomers"})
+@RequestMapping("/api/customers")
 public class CustomerController {
 
     private final CustomerService customerService;

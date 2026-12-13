@@ -15,6 +15,8 @@ import java.util.List;
 public interface OrderRepository extends JpaRepository<Order,Long> {
 
     List<Order> findByCustomerId(Long customerId);
+
+    boolean existsByCustomerId(Long customerId);
     List<Order> findByBranchId(Long branchId);
     List<Order> findByCashierId(Long cashierId);
     List<Order> findByBranchIdAndCreatedAtBetween(Long branchId,

@@ -30,6 +30,7 @@ public class Refund {
 
     private Boolean returnToStock;
 
+    @Column(length = 1000)
     private String reason;
 
     private Double amount;

@@ -1,11 +1,13 @@
 package com.tally.service.impl;
 
 import com.tally.mapper.CustomerMapper;
+import com.tally.domain.UserRole;
 import com.tally.model.Customer;
 import com.tally.model.Store;
 import com.tally.model.User;
 import com.tally.payload.dto.CustomerDto;
 import com.tally.repository.CustomerRepository;
+import com.tally.repository.OrderRepository;
 import com.tally.repository.StoreRepository;
 import com.tally.service.CustomerService;
 import com.tally.service.StoreAccess;
@@ -25,6 +27,7 @@ import java.util.Objects;
 public class CustomerServiceImpl implements CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final OrderRepository orderRepository;
     private final StoreRepository storeRepository;
     private final UserService userService;
 
@@ -62,8 +65,17 @@ public class CustomerServiceImpl implements CustomerService {
     @Override
     @Transactional
     public void deleteCustomer(Long id) throws Exception {
+        if (userService.getCurrentUser().getRole() == UserRole.ROLE_BRANCH_CASHIER) {
+            throw new AccessDeniedException("Cashiers cannot delete customers.");
+        }
         Customer customer = getCustomerEntity(id);
         requireSameStore(customer, getCurrentStore());
+        if (orderRepository.existsByCustomerId(id)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "This customer has order history and cannot be deleted."
+            );
+        }
         customerRepository.delete(customer);
     }
 

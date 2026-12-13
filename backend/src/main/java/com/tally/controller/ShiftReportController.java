@@ -7,7 +7,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -41,12 +41,12 @@ public class ShiftReportController {
 
     @GetMapping("/cashier/{cashierId}/by-date")
     public ResponseEntity<ShiftReportDto> getShiftReportByDate(@PathVariable Long cashierId,
-                                                               @RequestParam
-                                                               @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDateTime Date)
+                                                               @RequestParam("date")
+                                                               @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date)
             throws  Exception
     {
         return ResponseEntity.ok(
-                shiftReportService.getShiftByCashierAndDate(cashierId,Date)
+                shiftReportService.getShiftByCashierAndDate(cashierId,date.atStartOfDay())
         );
     }
 

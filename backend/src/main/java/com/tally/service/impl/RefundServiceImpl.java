@@ -1,6 +1,7 @@
 package com.tally.service.impl;
 
 import com.tally.domain.OrderStatus;
+import com.tally.domain.UserRole;
 import com.tally.mapper.RefundMapper;
 import com.tally.model.Branch;
 import com.tally.model.Inventory;
@@ -13,6 +14,7 @@ import com.tally.repository.InventoryRepository;
 import com.tally.repository.OrderRepository;
 import com.tally.repository.RefundRepository;
 import com.tally.service.RefundService;
+import com.tally.service.AccessGuard;
 import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -36,10 +38,15 @@ public class RefundServiceImpl implements RefundService {
     private final OrderRepository orderRepository;
     private final RefundRepository refundRepository;
     private final InventoryRepository inventoryRepository;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public RefundDto createRefund(RefundDto refundDto) throws Exception {
+        User cashier = userService.getCurrentUser();
+        if (cashier.getRole() == UserRole.ROLE_BRANCH_CASHIER) {
+            throw new AccessDeniedException("Cashiers cannot issue refunds.");
+        }
         if (refundDto.getOrderId() == null || refundDto.getProductId() == null
                 || refundDto.getQuantity() == null || refundDto.getQuantity() < 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An order, product, and positive refund quantity are required.");
@@ -48,9 +55,8 @@ public class RefundServiceImpl implements RefundService {
         Order order = orderRepository.findByIdForUpdate(refundDto.getOrderId()).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found.")
         );
-        User cashier = userService.getCurrentUser();
         Branch branch = order.getBranch();
-        requireBranchAccess(cashier, branch);
+        accessGuard.requireBranchAccess(cashier, branch);
         if (order.getStatus() != OrderStatus.COMPLETED) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Only completed orders can be refunded.");
         }
@@ -103,8 +109,21 @@ public class RefundServiceImpl implements RefundService {
                 .filter(Objects::nonNull)
                 .map(BigDecimal::valueOf)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
-        if (alreadyRefunded.add(refundAmount).compareTo(totalAmount) > 0) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Refund amount exceeds the amount remaining on this order.");
+        BigDecimal remainingOrderAmount = totalAmount.subtract(alreadyRefunded);
+        int totalOrderQuantity = order.getItems().stream()
+                .mapToInt(item -> item.getQuantity() == null ? 0 : item.getQuantity())
+                .sum();
+        int alreadyRefundedQuantity = orderRefunds.stream()
+                .mapToInt(refund -> refund.getQuantity() == null ? 0 : refund.getQuantity())
+                .sum();
+        boolean refundCompletesOrder = alreadyRefundedQuantity + refundDto.getQuantity() >= totalOrderQuantity;
+        if (refundCompletesOrder) {
+            refundAmount = remainingOrderAmount;
+        } else if (refundAmount.compareTo(remainingOrderAmount) > 0) {
+            refundAmount = remainingOrderAmount;
+        }
+        if (refundAmount.signum() <= 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No refundable amount remains on this order.");
         }
 
         boolean returnToStock = Boolean.TRUE.equals(refundDto.getReturnToStock());
@@ -139,7 +158,7 @@ public class RefundServiceImpl implements RefundService {
         Order order = orderRepository.findById(orderId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found.")
         );
-        requireBranchAccess(userService.getCurrentUser(), order.getBranch());
+        accessGuard.requireBranchAccess(userService.getCurrentUser(), order.getBranch());
         return refundRepository.findByOrderId(orderId).stream()
                 .map(RefundMapper::toDTO)
                 .toList();
@@ -208,20 +227,7 @@ public class RefundServiceImpl implements RefundService {
         Refund refund = refundRepository.findById(refundId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Refund not found.")
         );
-        requireBranchAccess(userService.getCurrentUser(), refund.getBranch());
+        accessGuard.requireBranchAccess(userService.getCurrentUser(), refund.getBranch());
         return RefundMapper.toDTO(refund);
-    }
-
-    @Override
-    @Transactional
-    public void deleteRefund(Long refundId) throws Exception {
-        getRefundById(refundId);
-        refundRepository.deleteById(refundId);
-    }
-
-    private void requireBranchAccess(User user, Branch branch) {
-        if (!StoreAccess.canAccessBranch(user, branch)) {
-            throw new AccessDeniedException("You do not have access to this branch.");
-        }
     }
 }

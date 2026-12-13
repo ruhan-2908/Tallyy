@@ -95,7 +95,7 @@ public class AuthServiceImpl implements AuthService {
         }
         if(!passwordEncoder.matches(password,userDetails.getPassword()))
         {
-            throw new UserException("Incorrect Password!");
+            throw new BadCredentialsException("Invalid email or password.");
         }
 
         return new UsernamePasswordAuthenticationToken(userDetails,null,userDetails.getAuthorities());

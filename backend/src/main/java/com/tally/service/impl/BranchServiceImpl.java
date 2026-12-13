@@ -7,9 +7,12 @@ import com.tally.model.Store;
 import com.tally.model.User;
 import com.tally.payload.dto.BranchDto;
 import com.tally.repository.BranchRepository;
+import com.tally.repository.InventoryRepository;
+import com.tally.repository.OrderRepository;
 import com.tally.repository.StoreRepository;
+import com.tally.repository.UserRepository;
+import com.tally.service.AccessGuard;
 import com.tally.service.BranchService;
-import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
@@ -27,6 +30,10 @@ public class BranchServiceImpl implements BranchService {
     private final UserService userService;
     private final StoreRepository storeRepository;
     private final BranchRepository branchRepository;
+    private final UserRepository userRepository;
+    private final OrderRepository orderRepository;
+    private final InventoryRepository inventoryRepository;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
@@ -38,9 +45,10 @@ public class BranchServiceImpl implements BranchService {
         } else if (actor.getBranch() != null) {
             store = actor.getBranch().getStore();
         }
-        if (store == null || !StoreAccess.canManageStore(actor, store)) {
+        if (store == null) {
             throw new AccessDeniedException("Only a store administrator or store manager can create a branch.");
         }
+        accessGuard.requireStoreManagement(actor, store);
         if (branchDto.getName() == null || branchDto.getName().isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A branch name is required.");
         }
@@ -53,9 +61,7 @@ public class BranchServiceImpl implements BranchService {
         Store store = storeRepository.findById(storeId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Store not found.")
         );
-        if (!StoreAccess.canAccessStore(userService.getCurrentUser(), store)) {
-            throw new AccessDeniedException("You do not have access to this store.");
-        }
+        accessGuard.requireStoreAccess(userService.getCurrentUser(), store);
         return branchRepository.findByStoreId(storeId).stream().map(BranchMapper::toDTO).toList();
     }
 
@@ -84,7 +90,28 @@ public class BranchServiceImpl implements BranchService {
     @Override
     @Transactional
     public void deleteBranch(Long branchId) throws Exception {
-        Branch branch = getAccessibleBranch(branchId, true);
+        Branch branch = getAccessibleBranch(branchId, false);
+        User actor = userService.getCurrentUser();
+        if (actor.getRole() != com.tally.domain.UserRole.ROLE_STORE_ADMIN
+                || branch.getStore().getStoreAdmin() == null
+                || !java.util.Objects.equals(actor.getId(), branch.getStore().getStoreAdmin().getId())) {
+            throw new AccessDeniedException("Only the store owner can delete a branch.");
+        }
+        List<User> branchUsers = userRepository.findByBranchId(branchId);
+        long activeEmployees = branchUsers.stream()
+                .filter(user -> user.getActive() == null || user.getActive())
+                .count();
+        long orders = orderRepository.findByBranchId(branchId).size();
+        long inventoryRecords = inventoryRepository.findByBranchId(branchId).size();
+        if (activeEmployees > 0 || orders > 0 || inventoryRecords > 0) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Cannot delete branch: " + activeEmployees + " active employee(s), "
+                            + orders + " order(s), and " + inventoryRecords + " inventory record(s) must be cleared first.");
+        }
+        branch.setManager(null);
+        branchRepository.save(branch);
+        branchUsers.forEach(user -> user.setBranch(null));
+        userRepository.saveAll(branchUsers);
         branchRepository.delete(branch);
     }
 
@@ -93,12 +120,8 @@ public class BranchServiceImpl implements BranchService {
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found.")
         );
         User actor = userService.getCurrentUser();
-        boolean allowed = management
-                ? StoreAccess.canManageStore(actor, branch.getStore())
-                : StoreAccess.canAccessBranch(actor, branch);
-        if (!allowed) {
-            throw new AccessDeniedException("You do not have access to this branch.");
-        }
+        if (management) accessGuard.requireStoreManagement(actor, branch.getStore());
+        else accessGuard.requireBranchAccess(actor, branch);
         return branch;
     }
 }

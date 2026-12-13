@@ -23,6 +23,7 @@ public class Product {
     @Column(nullable = false)
     private String sku;
 
+    @Column(length = 1000)
     private String description;
 
     @Column(nullable = false)
@@ -33,7 +34,11 @@ public class Product {
 
     private String brand;
 
+    @Column(length = 2048)
     private String image;
+
+    @Column(columnDefinition = "boolean default true")
+    private Boolean active = true;
 
     @ManyToOne
     private Category category;

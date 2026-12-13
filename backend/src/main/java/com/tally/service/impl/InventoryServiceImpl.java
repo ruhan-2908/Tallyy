@@ -8,12 +8,10 @@ import com.tally.payload.dto.InventoryDto;
 import com.tally.repository.BranchRepository;
 import com.tally.repository.InventoryRepository;
 import com.tally.repository.ProductRepository;
+import com.tally.service.AccessGuard;
 import com.tally.service.InventoryService;
-import com.tally.service.StoreAccess;
-import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -28,13 +26,13 @@ public class InventoryServiceImpl implements InventoryService {
     private final InventoryRepository inventoryRepository;
     private final BranchRepository branchRepository;
     private final ProductRepository productRepository;
-    private final UserService userService;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public InventoryDto createInventory(InventoryDto inventoryDto) throws Exception {
         Branch branch = getBranch(inventoryDto.getBranchId());
-        requireBranchManager(branch);
+        accessGuard.requireBranchManagement(branch);
         Product product = getProduct(inventoryDto.getProductId());
         requireProductInBranchStore(product, branch);
         requireQuantity(inventoryDto.getQuantity());
@@ -51,7 +49,7 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional
     public InventoryDto updateInventory(Long id, InventoryDto inventoryDto) throws Exception {
         Inventory inventory = getInventory(id);
-        requireBranchManager(inventory.getBranch());
+        accessGuard.requireBranchManagement(inventory.getBranch());
         requireQuantity(inventoryDto.getQuantity());
         inventory.setQuantity(inventoryDto.getQuantity());
         return InventoryMapper.toDTO(inventoryRepository.save(inventory));
@@ -61,7 +59,7 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional
     public void deleteInventory(Long id) throws Exception {
         Inventory inventory = getInventory(id);
-        requireBranchManager(inventory.getBranch());
+        accessGuard.requireBranchManagement(inventory.getBranch());
         inventoryRepository.delete(inventory);
     }
 
@@ -69,7 +67,7 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional(readOnly = true)
     public InventoryDto getInventoryById(Long id) {
         Inventory inventory = getInventory(id);
-        requireBranchAccess(inventory.getBranch());
+        accessGuard.requireBranchAccess(inventory.getBranch());
         return InventoryMapper.toDTO(inventory);
     }
 
@@ -77,8 +75,11 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional(readOnly = true)
     public InventoryDto getInventoryByProductIdAndBranchId(Long productId, Long branchId) {
         Branch branch = getBranch(branchId);
-        requireBranchAccess(branch);
+        accessGuard.requireBranchAccess(branch);
         Inventory inventory = inventoryRepository.findByProductIdAndBranchId(productId, branchId);
+        if (inventory == null) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Inventory record not found.");
+        }
         return InventoryMapper.toDTO(inventory);
     }
 
@@ -86,7 +87,7 @@ public class InventoryServiceImpl implements InventoryService {
     @Transactional(readOnly = true)
     public List<InventoryDto> getAllInventoryByBranch(Long branchId) {
         Branch branch = getBranch(branchId);
-        requireBranchAccess(branch);
+        accessGuard.requireBranchAccess(branch);
         return inventoryRepository.findByBranchId(branchId).stream()
                 .map(InventoryMapper::toDTO)
                 .toList();
@@ -114,26 +115,6 @@ public class InventoryServiceImpl implements InventoryService {
         return inventoryRepository.findById(id).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Inventory record not found.")
         );
-    }
-
-    private void requireBranchAccess(Branch branch) {
-        try {
-            if (!StoreAccess.canAccessBranch(userService.getCurrentUser(), branch)) {
-                throw new AccessDeniedException("You do not have access to this branch.");
-            }
-        } catch (com.tally.exceptions.UserException exception) {
-            throw new AccessDeniedException("You do not have access to this branch.", exception);
-        }
-    }
-
-    private void requireBranchManager(Branch branch) {
-        try {
-            if (!StoreAccess.canManageBranch(userService.getCurrentUser(), branch)) {
-                throw new AccessDeniedException("You cannot update inventory for this branch.");
-            }
-        } catch (com.tally.exceptions.UserException exception) {
-            throw new AccessDeniedException("You cannot update inventory for this branch.", exception);
-        }
     }
 
     private void requireProductInBranchStore(Product product, Branch branch) {

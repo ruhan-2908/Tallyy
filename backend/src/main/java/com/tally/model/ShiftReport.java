@@ -4,7 +4,6 @@ package com.tally.model;
 import jakarta.persistence.*;
 import lombok.*;
 
-import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 
@@ -38,11 +37,10 @@ public class ShiftReport {
     @Transient
     private List<PaymentSummary> paymentSummaries;
 
-
-    @OneToMany(cascade = CascadeType.ALL)
+    @Transient
     private List<Product> topSellingProducts;
 
-    @OneToMany(cascade = CascadeType.ALL)
+    @Transient
     private List<Order> recentOrders;
 
     @OneToMany(mappedBy = "shiftReport",cascade = CascadeType.ALL)

@@ -8,11 +8,17 @@ import java.util.List;
 
 public interface ProductRepository extends JpaRepository<Product,Long> {
 
-    List<Product> getProductsByStoreId(Long storeId);
+    List<Product> findByStoreId(Long storeId);
+
+    @Query("select p from Product p where p.store.id = :storeId and coalesce(p.active, true) = true")
+    List<Product> getProductsByStoreId(@Param("storeId") Long storeId);
+
+    boolean existsByCategoryId(Long categoryId);
 
     @Query("""
             SELECT p FROM Product p
             WHERE p.store.id = :storeId
+            AND COALESCE(p.active, true) = true
             AND (
                 LOWER(p.name) LIKE LOWER(CONCAT('%',:query,'%'))
                 OR LOWER(p.brand) LIKE LOWER(CONCAT('%',:query,'%'))

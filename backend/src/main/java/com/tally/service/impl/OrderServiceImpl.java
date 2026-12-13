@@ -20,6 +20,7 @@ import com.tally.repository.InventoryRepository;
 import com.tally.repository.OrderRepository;
 import com.tally.repository.ProductRepository;
 import com.tally.service.OrderService;
+import com.tally.service.AccessGuard;
 import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -43,20 +44,35 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class OrderServiceImpl implements OrderService {
 
+    private static final BigDecimal CASHIER_MAX_DISCOUNT_PERCENT = BigDecimal.TEN;
+
     private final UserService userService;
     private final ProductRepository productRepository;
     private final OrderRepository orderRepository;
     private final InventoryRepository inventoryRepository;
     private final CustomerRepository customerRepository;
     private final BranchRepository branchRepository;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public OrderDto createOrder(OrderDto orderDto) throws Exception {
         User cashier = userService.getCurrentUser();
         Branch branch = cashier.getBranch();
-        if (branch == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The cashier is not assigned to a branch.");
+        if (branch != null) {
+            if (orderDto.getBranchId() != null && !Objects.equals(branch.getId(), orderDto.getBranchId())) {
+                throw new AccessDeniedException("You can only create sales for your assigned branch.");
+            }
+        } else {
+            if (orderDto.getBranchId() == null) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A branch ID is required.");
+            }
+            branch = branchRepository.findById(orderDto.getBranchId()).orElseThrow(
+                    () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Branch not found.")
+            );
+        }
+        if (!StoreAccess.canAccessBranch(cashier, branch)) {
+            throw new AccessDeniedException("You do not have access to this branch or its store is not active.");
         }
         if (orderDto.getPaymentType() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A payment type is required.");
@@ -114,6 +130,9 @@ public class OrderServiceImpl implements OrderService {
                     || !Objects.equals(store.getId(), product.getStore().getId())) {
                 throw new AccessDeniedException("The selected product does not belong to this branch's store.");
             }
+            if (Boolean.FALSE.equals(product.getActive())) {
+                throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Product not found.");
+            }
 
             Inventory inventory = inventoryRepository.findByProductAndBranchForUpdate(product.getId(), branch.getId())
                     .orElse(null);
@@ -144,6 +163,17 @@ public class OrderServiceImpl implements OrderService {
         BigDecimal discountValue = BigDecimal.valueOf(requestedDiscountValue);
         if (requestedDiscountValue > 0 && discountType == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Choose whether the discount is a percentage or rupees.");
+        }
+        if (cashier.getRole() == com.tally.domain.UserRole.ROLE_BRANCH_CASHIER
+                && discountType == DiscountType.PERCENTAGE
+                && discountValue.compareTo(CASHIER_MAX_DISCOUNT_PERCENT) > 0) {
+            throw new AccessDeniedException("Cashiers may give discounts up to 10% of the order subtotal.");
+        }
+        if (cashier.getRole() == com.tally.domain.UserRole.ROLE_BRANCH_CASHIER
+                && discountType == DiscountType.RUPEES
+                && discountValue.setScale(2, RoundingMode.HALF_UP).multiply(BigDecimal.valueOf(100))
+                        .compareTo(subtotal.multiply(CASHIER_MAX_DISCOUNT_PERCENT)) > 0) {
+            throw new AccessDeniedException("Cashiers may give discounts up to 10% of the order subtotal.");
         }
         BigDecimal discountAmount = BigDecimal.ZERO;
         if (discountType == DiscountType.PERCENTAGE) {
@@ -176,7 +206,7 @@ public class OrderServiceImpl implements OrderService {
         Order order = orderRepository.findById(orderId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found.")
         );
-        requireBranchAccess(order.getBranch());
+        accessGuard.requireBranchAccess(userService.getCurrentUser(), order.getBranch());
         return OrderMapper.toDTO(order);
     }
 
@@ -188,7 +218,7 @@ public class OrderServiceImpl implements OrderService {
                                             PaymentType paymentType,
                                             OrderStatus orderStatus) throws Exception {
         Branch branch = getBranch(branchId);
-        requireBranchAccess(branch);
+        accessGuard.requireBranchAccess(userService.getCurrentUser(), branch);
         return orderRepository.findByBranchId(branchId).stream()
                 .filter(order -> customerId == null || order.getCustomer() != null
                         && order.getCustomer().getId().equals(customerId))
@@ -216,24 +246,10 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
-    @Transactional
-    public void deleteOrder(Long id) throws Exception {
-        Order order = orderRepository.findById(id).orElseThrow(
-                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Order not found.")
-        );
-        requireBranchAccess(order.getBranch());
-        User actor = userService.getCurrentUser();
-        if (!StoreAccess.canManageStore(actor, order.getBranch().getStore())) {
-            throw new AccessDeniedException("Only a store administrator can delete an order.");
-        }
-        orderRepository.delete(order);
-    }
-
-    @Override
     @Transactional(readOnly = true)
     public List<OrderDto> getTodayOrdersByBranch(Long branchId) throws Exception {
         Branch branch = getBranch(branchId);
-        requireBranchAccess(branch);
+        accessGuard.requireBranchAccess(userService.getCurrentUser(), branch);
         LocalDate today = LocalDate.now();
         LocalDateTime start = today.atStartOfDay();
         LocalDateTime end = today.plusDays(1).atStartOfDay();
@@ -255,7 +271,7 @@ public class OrderServiceImpl implements OrderService {
     @Transactional(readOnly = true)
     public List<OrderDto> getTop5RecentOrdersByBranchId(Long branchId) throws Exception {
         Branch branch = getBranch(branchId);
-        requireBranchAccess(branch);
+        accessGuard.requireBranchAccess(userService.getCurrentUser(), branch);
         return orderRepository.findTop5ByBranchIdOrderByCreatedAtDesc(branchId)
                 .stream().map(OrderMapper::toDTO).toList();
     }
@@ -266,9 +282,4 @@ public class OrderServiceImpl implements OrderService {
         );
     }
 
-    private void requireBranchAccess(Branch branch) throws Exception {
-        if (!StoreAccess.canAccessBranch(userService.getCurrentUser(), branch)) {
-            throw new AccessDeniedException("You do not have access to this branch.");
-        }
-    }
 }

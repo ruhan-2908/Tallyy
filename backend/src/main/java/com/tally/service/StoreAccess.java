@@ -15,7 +15,7 @@ public final class StoreAccess {
 
     public static boolean canAccessStore(User user, Store store) {
         if (user == null || store == null) return false;
-        if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (user.getRole() == UserRole.ROLE_ADMIN) return false;
         if (!isOperational(store)) return false;
         return belongsToStore(user, store);
     }
@@ -32,7 +32,7 @@ public final class StoreAccess {
 
     public static boolean canManageStore(User user, Store store) {
         if (user == null || store == null) return false;
-        if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (user.getRole() == UserRole.ROLE_ADMIN) return false;
         if (!isOperational(store)) return false;
         boolean sameStoreAdmin = user.getRole() == UserRole.ROLE_STORE_ADMIN
                 && store.getStoreAdmin() != null
@@ -45,7 +45,7 @@ public final class StoreAccess {
 
     public static boolean canAccessBranch(User user, Branch branch) {
         if (user == null || branch == null) return false;
-        if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (user.getRole() == UserRole.ROLE_ADMIN) return false;
         if (!isOperational(branch.getStore())) return false;
         if (user.getRole() == UserRole.ROLE_BRANCH_CASHIER
                 || user.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
@@ -57,7 +57,7 @@ public final class StoreAccess {
 
     public static boolean canManageBranch(User user, Branch branch) {
         if (user == null || branch == null) return false;
-        if (user.getRole() == UserRole.ROLE_ADMIN) return true;
+        if (user.getRole() == UserRole.ROLE_ADMIN) return false;
         if (!isOperational(branch.getStore())) return false;
         if (user.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
             return user.getBranch() != null

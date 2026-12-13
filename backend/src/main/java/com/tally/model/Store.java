@@ -24,6 +24,7 @@ public class Store {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
+    @Column(length = 1000)
     private String description;
 
     private String storeType;

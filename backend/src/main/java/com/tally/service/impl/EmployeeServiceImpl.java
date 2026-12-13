@@ -1,7 +1,6 @@
 package com.tally.service.impl;
 
 import com.tally.domain.UserRole;
-import com.tally.exceptions.UserException;
 import com.tally.mapper.UserMapper;
 import com.tally.model.Branch;
 import com.tally.model.Store;
@@ -11,6 +10,7 @@ import com.tally.repository.BranchRepository;
 import com.tally.repository.StoreRepository;
 import com.tally.repository.UserRepository;
 import com.tally.service.EmployeeService;
+import com.tally.service.AccessGuard;
 import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -34,13 +34,14 @@ public class EmployeeServiceImpl implements EmployeeService {
     private final BranchRepository branchRepository;
     private final UserService userService;
     private final PasswordEncoder passwordEncoder;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public UserDto createStoreEmployee(UserDto employee, Long storeId) throws Exception {
         Store store = getStore(storeId);
         User actor = userService.getCurrentUser();
-        requireStoreManager(actor, store);
+        accessGuard.requireStoreManagement(actor, store);
         requireNewEmployee(employee);
         if (employee.getRole() != UserRole.ROLE_STORE_MANAGER
                 && employee.getRole() != UserRole.ROLE_BRANCH_MANAGER) {
@@ -53,13 +54,19 @@ public class EmployeeServiceImpl implements EmployeeService {
 
         User user = createUser(employee);
         user.setStore(store);
+        Branch managerBranch = null;
         if (employee.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
-            Branch branch = getBranch(employee.getBranchId());
-            requireBranchInStore(branch, store);
-            user.setBranch(branch);
-            branch.setManager(user);
+            managerBranch = getBranch(employee.getBranchId());
+            requireBranchInStore(managerBranch, store);
+            requireNoActiveBranchManager(managerBranch, null);
+            user.setBranch(managerBranch);
         }
-        return UserMapper.toDTO(userRepository.save(user));
+        User savedUser = userRepository.save(user);
+        if (managerBranch != null) {
+            managerBranch.setManager(savedUser);
+            branchRepository.save(managerBranch);
+        }
+        return UserMapper.toDTO(savedUser);
     }
 
     @Override
@@ -68,11 +75,9 @@ public class EmployeeServiceImpl implements EmployeeService {
         Branch branch = getBranch(branchId);
         User actor = userService.getCurrentUser();
         if (actor.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
-            if (!StoreAccess.canManageBranch(actor, branch)) {
-                throw new AccessDeniedException("You can only manage employees assigned to your branch.");
-            }
+            accessGuard.requireBranchManagement(actor, branch);
         } else {
-            requireStoreManager(actor, branch.getStore());
+            accessGuard.requireStoreManagement(actor, branch.getStore());
         }
         requireNewEmployee(employee);
         if (employee.getRole() != UserRole.ROLE_BRANCH_CASHIER) {
@@ -123,6 +128,22 @@ public class EmployeeServiceImpl implements EmployeeService {
             }
             Branch branch = getBranch(employeeDetails.getBranchId());
             requireBranchInStore(branch, employeeStore);
+            if (existing.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
+                boolean active = !Boolean.FALSE.equals(existing.getActive());
+                if (active) requireNoActiveBranchManager(branch, existing);
+                Branch oldBranch = existing.getBranch();
+                if (oldBranch != null
+                        && (!active || !Objects.equals(oldBranch.getId(), branch.getId()))
+                        && oldBranch.getManager() != null
+                        && Objects.equals(oldBranch.getManager().getId(), existing.getId())) {
+                    oldBranch.setManager(null);
+                    branchRepository.save(oldBranch);
+                }
+                if (active) {
+                    branch.setManager(existing);
+                    branchRepository.save(branch);
+                }
+            }
             existing.setBranch(branch);
         }
         return UserMapper.toDTO(userRepository.save(existing));
@@ -131,12 +152,6 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Override
     @Transactional
     public void deleteEmployee(Long employeeId) throws Exception {
-        deactivateEmployee(employeeId);
-    }
-
-    @Override
-    @Transactional
-    public void deactivateEmployee(Long employeeId) throws Exception {
         User actor = userService.getCurrentUser();
         User employee = userRepository.findById(employeeId).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found.")
@@ -146,7 +161,47 @@ public class EmployeeServiceImpl implements EmployeeService {
         }
         requireEmployeeManagementAccess(actor, employee);
         employee.setActive(false);
+        if (employee.getRole() == UserRole.ROLE_BRANCH_MANAGER
+                && employee.getBranch() != null
+                && employee.getBranch().getManager() != null
+                && Objects.equals(employee.getBranch().getManager().getId(), employee.getId())) {
+            Branch branch = employee.getBranch();
+            branch.setManager(null);
+            branchRepository.save(branch);
+        }
         userRepository.save(employee);
+    }
+
+    @Override
+    @Transactional
+    public UserDto reactivateEmployee(Long employeeId) throws Exception {
+        User actor = userService.getCurrentUser();
+        User employee = userRepository.findById(employeeId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee not found.")
+        );
+        requireEmployeeManagementAccess(actor, employee);
+        if (!Boolean.FALSE.equals(employee.getActive())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This employee is already active.");
+        }
+        if ((employee.getRole() == UserRole.ROLE_BRANCH_CASHIER
+                || employee.getRole() == UserRole.ROLE_BRANCH_MANAGER)
+                && employee.getBranch() == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Assign this employee to a branch before reactivating the account."
+            );
+        }
+        Branch branch = employee.getBranch();
+        if (employee.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
+            requireNoActiveBranchManager(branch, employee);
+        }
+        employee.setActive(true);
+        User reactivated = userRepository.save(employee);
+        if (reactivated.getRole() == UserRole.ROLE_BRANCH_MANAGER) {
+            branch.setManager(reactivated);
+            branchRepository.save(branch);
+        }
+        return UserMapper.toDTO(reactivated);
     }
 
     @Override
@@ -168,7 +223,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Transactional(readOnly = true)
     public List<UserDto> findStoreEmployees(Long storeId, UserRole role) throws Exception {
         Store store = getStore(storeId);
-        requireStoreManager(userService.getCurrentUser(), store);
+        accessGuard.requireStoreManagement(userService.getCurrentUser(), store);
         return userRepository.findByStore(store).stream()
                 .filter(user -> role == null || user.getRole() == role)
                 .map(UserMapper::toDTO)
@@ -179,7 +234,7 @@ public class EmployeeServiceImpl implements EmployeeService {
     @Transactional(readOnly = true)
     public List<UserDto> findBranchEmployees(Long branchId, UserRole role) throws Exception {
         Branch branch = getBranch(branchId);
-        requireBranchManagementAccess(userService.getCurrentUser(), branch);
+        accessGuard.requireBranchManagement(userService.getCurrentUser(), branch);
         return userRepository.findByBranchId(branchId).stream()
                 .filter(user -> role == null || user.getRole() == role)
                 .map(UserMapper::toDTO)
@@ -233,39 +288,6 @@ public class EmployeeServiceImpl implements EmployeeService {
         throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Employee is not assigned to a store.");
     }
 
-    private void requireStoreAccess(Store store) throws UserException {
-        requireStoreAccess(userService.getCurrentUser(), store);
-    }
-
-    private void requireStoreAccess(User actor, Store store) {
-        if (!StoreAccess.canAccessStore(actor, store)) {
-            throw new org.springframework.security.access.AccessDeniedException("You do not have access to this store.");
-        }
-    }
-
-    private void requireStoreManager(Store store) throws UserException {
-        requireStoreManager(userService.getCurrentUser(), store);
-    }
-
-    private void requireStoreManager(User actor, Store store) {
-        if (!StoreAccess.canManageStore(actor, store)) {
-            throw new org.springframework.security.access.AccessDeniedException("Only a store administrator or store manager can manage employees.");
-        }
-    }
-
-    private void requireBranchAccess(Branch branch) throws UserException {
-        User actor = userService.getCurrentUser();
-        if (!StoreAccess.canAccessBranch(actor, branch)) {
-            throw new org.springframework.security.access.AccessDeniedException("You do not have access to this branch.");
-        }
-    }
-
-    private void requireBranchManagementAccess(User actor, Branch branch) {
-        if (!StoreAccess.canManageBranch(actor, branch)) {
-            throw new AccessDeniedException("You cannot manage employees for this branch.");
-        }
-    }
-
     private void requireEmployeeManagementAccess(User actor, User employee) {
         UserRole employeeRole = employee.getRole();
         if (employeeRole == UserRole.ROLE_ADMIN || employeeRole == UserRole.ROLE_STORE_ADMIN) {
@@ -284,7 +306,7 @@ public class EmployeeServiceImpl implements EmployeeService {
             return;
         }
         Store employeeStore = getUserStore(employee);
-        requireStoreManager(actor, employeeStore);
+        accessGuard.requireStoreManagement(actor, employeeStore);
         if (actor.getRole() == UserRole.ROLE_STORE_MANAGER
                 && employeeRole == UserRole.ROLE_STORE_MANAGER) {
             throw new AccessDeniedException("A store manager cannot manage another store manager.");
@@ -294,6 +316,16 @@ public class EmployeeServiceImpl implements EmployeeService {
     private void requireBranchInStore(Branch branch, Store store) {
         if (branch.getStore() == null || !Objects.equals(branch.getStore().getId(), store.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The selected branch does not belong to this store.");
+        }
+    }
+
+    private void requireNoActiveBranchManager(Branch branch, User except) {
+        boolean anotherManagerExists = userRepository.findByBranchId(branch.getId()).stream()
+                .anyMatch(user -> user.getRole() == UserRole.ROLE_BRANCH_MANAGER
+                        && !Boolean.FALSE.equals(user.getActive())
+                        && (except == null || !Objects.equals(user.getId(), except.getId())));
+        if (anotherManagerExists) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This branch already has an active branch manager.");
         }
     }
 

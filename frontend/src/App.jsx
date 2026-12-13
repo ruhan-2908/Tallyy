@@ -3,6 +3,8 @@ import './App.css'
 
 const API_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8080'
 const SESSION_KEY = 'tallyy.session'
+const SESSION_EXPIRED_EVENT = 'tallyy:session-expired'
+const CASHIER_MAX_DISCOUNT_PERCENT = 10
 const ROLE_HOME_PATHS = {
   ROLE_ADMIN: '/admin',
   ROLE_STORE_ADMIN: '/store',
@@ -26,6 +28,7 @@ const ROLE_NAV_ITEMS = {
     { id: 'orders', label: 'Orders', icon: 'receipt' },
     { id: 'refunds', label: 'Refunds', icon: 'refresh' },
     { id: 'reports', label: 'Reports', icon: 'chart' },
+    { id: 'shift-reports', label: 'Shift reports', icon: 'clock' },
     { id: 'employees', label: 'Employees', icon: 'people' },
     { id: 'customers', label: 'Customers', icon: 'people' },
     { id: 'settings', label: 'Settings', icon: 'spark' },
@@ -39,6 +42,7 @@ const ROLE_NAV_ITEMS = {
     { id: 'orders', label: 'Orders', icon: 'receipt' },
     { id: 'refunds', label: 'Refunds', icon: 'refresh' },
     { id: 'reports', label: 'Reports', icon: 'chart' },
+    { id: 'shift-reports', label: 'Shift reports', icon: 'clock' },
     { id: 'employees', label: 'Employees', icon: 'people' },
     { id: 'customers', label: 'Customers', icon: 'people' },
     { id: 'settings', label: 'Settings', icon: 'spark' },
@@ -50,14 +54,17 @@ const ROLE_NAV_ITEMS = {
     { id: 'orders', label: 'Orders', icon: 'receipt' },
     { id: 'refunds', label: 'Refunds', icon: 'refresh' },
     { id: 'reports', label: 'Reports', icon: 'chart' },
+    { id: 'shift-reports', label: 'Shift reports', icon: 'clock' },
     { id: 'employees', label: 'Employees', icon: 'people' },
     { id: 'customers', label: 'Customers', icon: 'people' },
+    { id: 'settings', label: 'Settings', icon: 'spark' },
   ],
   ROLE_BRANCH_CASHIER: [
     { id: 'pos', label: 'Point of sale', icon: 'bag' },
     { id: 'orders', label: 'Orders', icon: 'receipt' },
     { id: 'customers', label: 'Customers', icon: 'people' },
     { id: 'shift', label: 'Shift summary', icon: 'clock' },
+    { id: 'settings', label: 'Settings', icon: 'spark' },
   ],
 }
 
@@ -94,6 +101,10 @@ async function apiRequest(path, { token, ...options } = {}) {
     : await response.text()
 
   if (!response.ok) {
+    if (response.status === 401 && token) {
+      localStorage.removeItem(SESSION_KEY)
+      window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT))
+    }
     const message = typeof body === 'string'
       ? body
       : body?.message || body?.error || `Request failed (${response.status})`
@@ -421,7 +432,7 @@ function StoreSetup({ token, onComplete, onLogout, existingStore }) {
             {step === 'store' ? <>
               <label>Store name<input name="brand" placeholder="e.g. Sunday Market" required /></label>
               <label>Store type<select name="storeType" defaultValue="Retail"><option>Retail</option><option>Grocery</option><option>Fashion</option><option>Electronics</option><option>Other</option></select></label>
-              <label>What do you sell?<textarea name="description" rows="2" placeholder="A short description of your business" /></label>
+              <label>What do you sell?<textarea name="description" rows="2" maxLength="1000" placeholder="A short description of your business" /></label>
               <label>Store address<input name="address" placeholder="Street, city" required /></label>
               <div className="form-grid"><label>Phone<input name="phone" type="tel" placeholder="Phone number" /></label><label>Contact email<input name="contactEmail" type="email" placeholder="store@example.com" /></label></div>
             </> : <>
@@ -433,7 +444,7 @@ function StoreSetup({ token, onComplete, onLogout, existingStore }) {
             {error && <div className="alert alert-error" role="alert">{error}</div>}
             <button className="button button-primary button-wide" disabled={busy}>{busy ? 'Saving…' : step === 'store' ? 'Continue to branch' : 'Finish setup'} <Icon name="arrow" size={17} /></button>
           </form>}
-          {step === 'branch' && <button className="text-button setup-back" onClick={() => setStep('store')}>Back to store details</button>}
+          {step === 'branch' && !existingStore && <button className="text-button setup-back" onClick={() => setStep('store')}>Back to store details</button>}
         </div>
       </section>
     </main>
@@ -556,10 +567,11 @@ function PlatformAdminDashboard({ profile, token, onLogout, onProfileUpdated }) 
 
   async function changePassword(event) {
     event.preventDefault()
+    const formElement = event.currentTarget
     setPasswordBusy(true)
     setError('')
     setNotice('')
-    const form = new FormData(event.currentTarget)
+    const form = new FormData(formElement)
     try {
       await apiRequest('/api/users/profile/password', {
         token,
@@ -569,7 +581,7 @@ function PlatformAdminDashboard({ profile, token, onLogout, onProfileUpdated }) 
           newPassword: form.get('newPassword'),
         }),
       })
-      event.currentTarget.reset()
+      formElement.reset()
       setNotice('Password changed successfully.')
     } catch (changeError) {
       setError(`Could not change your password: ${changeError.message}`)
@@ -772,6 +784,7 @@ function App() {
   const [customers, setCustomers] = useState([])
   const [employees, setEmployees] = useState([])
   const [refunds, setRefunds] = useState([])
+  const [shiftReports, setShiftReports] = useState([])
   const [search, setSearch] = useState('')
   const [productModal, setProductModal] = useState(null)
   const [categoryModal, setCategoryModal] = useState(false)
@@ -783,6 +796,7 @@ function App() {
   const [reportStartDate, setReportStartDate] = useState('')
   const [reportEndDate, setReportEndDate] = useState('')
   const [reportBranchId, setReportBranchId] = useState('all')
+  const [shiftReportBranchId, setShiftReportBranchId] = useState('all')
   const [salesTrendPeriod, setSalesTrendPeriod] = useState('daily')
   const [cart, setCart] = useState([])
   const [heldCarts, setHeldCarts] = useState([])
@@ -803,18 +817,25 @@ function App() {
   const [shiftError, setShiftError] = useState('')
   const [shiftLoading, setShiftLoading] = useState(false)
   const [checkoutBusy, setCheckoutBusy] = useState(false)
+  const [profileBusy, setProfileBusy] = useState(false)
+  const [passwordBusy, setPasswordBusy] = useState(false)
+  const [inventoryTableKey, setInventoryTableKey] = useState(0)
   const [notice, setNotice] = useState('')
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const productSearchRef = useRef(null)
   const customerSelectRef = useRef(null)
   const discountInputRef = useRef(null)
   const checkoutFormRef = useRef(null)
+  const checkoutInFlightRef = useRef(false)
 
   const token = session?.token
   const profile = workspace.profile || session?.user || {}
   const isStoreAdmin = profile.role === 'ROLE_STORE_ADMIN'
   const isStoreOperator = profile.role === 'ROLE_STORE_ADMIN' || profile.role === 'ROLE_STORE_MANAGER'
   const isPlatformAdmin = profile.role === 'ROLE_ADMIN'
+  const canRefund = profile.role === 'ROLE_STORE_ADMIN'
+    || profile.role === 'ROLE_STORE_MANAGER'
+    || profile.role === 'ROLE_BRANCH_MANAGER'
   const roleNavigation = ROLE_NAV_ITEMS[profile.role] || []
   const store = workspace.store
   const branch = workspace.branch
@@ -832,6 +853,42 @@ function App() {
       setNotice('Saved held sales could not be read from this browser.')
     }
   }, [heldCartStorageKey])
+
+  useEffect(() => {
+    function handleSessionExpired() {
+      localStorage.removeItem('tallyy.branch')
+      setSession(null)
+      setWorkspace({ profile: null, store: null, branches: [], branch: null })
+      setProducts([])
+      setCategories([])
+      setInventory([])
+      setOrders([])
+      setCustomers([])
+      setEmployees([])
+      setRefunds([])
+      setShiftReports([])
+      setCart([])
+      setSelectedCustomerId('')
+      setOrderRefunds([])
+      setRefundError('')
+      setRefundProductId('')
+      setRefundQuantity(1)
+      setReceiptOrder(null)
+      setOrderDetails(null)
+      setRefundOrder(null)
+      setPaymentType('CASH')
+      setDiscountType('RUPEES')
+      setDiscountValue('0')
+      setOrderNote('')
+      setShiftReport(null)
+      setShiftError('')
+      setSearch('')
+      setNotice('')
+      setScreen('overview')
+    }
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired)
+  }, [])
 
   useEffect(() => {
     function syncPathname() {
@@ -915,7 +972,8 @@ function App() {
           || currentBranches[0]
           || null
         setWorkspace({ profile: currentProfile, store: currentStore, branches: currentBranches, branch: selected })
-        if (!currentStore && currentProfile.role !== 'ROLE_STORE_ADMIN' && currentProfile.role !== 'ROLE_ADMIN') {
+        if ((currentStore && storeFailure)
+          || (!currentStore && currentProfile.role !== 'ROLE_STORE_ADMIN' && currentProfile.role !== 'ROLE_ADMIN')) {
           setWorkspaceError(storeFailure || 'No store is assigned to this account. Ask your store administrator for access.')
         }
         setSession((previous) => {
@@ -925,7 +983,7 @@ function App() {
         })
       } catch (error) {
         if (!active) return
-        if (/401|403|unauthorized|invalid jwt/i.test(error.message)) {
+        if (error.status === 401) {
           localStorage.removeItem(SESSION_KEY)
           setSession(null)
         } else {
@@ -972,6 +1030,16 @@ function App() {
         branchName: managedBranch.name,
       }))
     })).then((items) => items.flat())
+    const shiftReportRequest = isStoreOperator || isBranchManager
+      ? Promise.all(managedBranches.map(async (managedBranch) => {
+        const branchReports = await apiRequest(`/api/shift-reports/branch/${managedBranch.id}`, { token })
+        return branchReports.map((report) => ({
+          ...report,
+          branchId: report.branchId ?? managedBranch.id,
+          branchName: report.branch?.name || managedBranch.name,
+        }))
+      })).then((items) => items.flat())
+      : Promise.resolve([])
     const requests = [
       apiRequest(`/api/products/store/${store.id}`, { token }),
       apiRequest(`/api/categories/store/${store.id}`, { token }),
@@ -984,10 +1052,11 @@ function App() {
           ? apiRequest(`/api/employees/branch/${branch.id}?userRole=ROLE_BRANCH_CASHIER`, { token })
         : Promise.resolve([]),
       isStoreOperator || isBranchManager ? refundRequest : Promise.resolve([]),
+      shiftReportRequest,
     ]
     const results = await Promise.allSettled(requests)
-    const setters = [setProducts, setCategories, setInventory, setOrders, setCustomers, setEmployees, setRefunds]
-    const labels = ['products', 'categories', 'inventory', 'orders', 'customers', 'employees', 'refunds']
+    const setters = [setProducts, setCategories, setInventory, setOrders, setCustomers, setEmployees, setRefunds, setShiftReports]
+    const labels = ['products', 'categories', 'inventory', 'orders', 'customers', 'employees', 'refunds', 'shift reports']
     const failures = []
     results.forEach((result, index) => {
       if (result.status === 'fulfilled') setters[index](Array.isArray(result.value) ? result.value : [])
@@ -1126,6 +1195,9 @@ function App() {
   })
   const reportSales = reportOrders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0)
   const reportRefundTotal = reportRefunds.reduce((sum, refund) => sum + Number(refund.amount || 0), 0)
+  const visibleShiftReports = shiftReports.filter((report) =>
+    shiftReportBranchId === 'all' || String(report.branchId) === shiftReportBranchId,
+  )
   const salesTrendData = buildSalesTrendData(orders, today, salesTrendPeriod)
   const lowStock = inventory.filter((item) => Number(item.quantity || 0) <= 5).length
 
@@ -1147,18 +1219,38 @@ function App() {
     setSession(null)
     setWorkspace({ profile: null, store: null, branches: [], branch: null })
     setProducts([])
+    setCategories([])
     setInventory([])
     setOrders([])
     setCustomers([])
     setEmployees([])
     setRefunds([])
+    setShiftReports([])
     setCart([])
+    setSelectedCustomerId('')
+    setPaymentType('CASH')
+    setDiscountType('RUPEES')
+    setDiscountValue('0')
+    setOrderNote('')
+    setReceiptOrder(null)
+    setOrderDetails(null)
+    setRefundOrder(null)
+    setOrderRefunds([])
+    setRefundError('')
+    setRefundProductId('')
+    setRefundQuantity(1)
+    setShiftReport(null)
+    setShiftError('')
+    setSearch('')
+    setNotice('')
     setScreen('overview')
   }
 
   function selectBranch(id) {
     const selected = workspace.branches.find((item) => String(item.id) === id)
-    if (!selected) return
+    if (!selected || String(selected.id) === String(branch?.id)) return
+    if (cart.length && !window.confirm(`Switching to ${selected.name} will clear the current sale. Continue?`)) return
+    if (cart.length) clearSaleDraft()
     localStorage.setItem('tallyy.branch', String(selected.id))
     setWorkspace((current) => ({ ...current, branch: selected }))
     setMobileNavOpen(false)
@@ -1218,10 +1310,10 @@ function App() {
     const nextQuantity = Number(quantity)
     if (!Number.isInteger(nextQuantity) || nextQuantity < 0) {
       setNotice('Stock quantity must be a whole number greater than or equal to zero.')
-      return
+      return false
     }
     try {
-      await apiRequest(item.id ? `/api/inventories/${item.id}` : '/api/inventories', {
+      const savedInventory = await apiRequest(item.id ? `/api/inventories/${item.id}` : '/api/inventories', {
         token,
         method: item.id ? 'PUT' : 'POST',
         body: JSON.stringify({
@@ -1231,11 +1323,30 @@ function App() {
           quantity: nextQuantity,
         }),
       })
+      const updatedInventory = {
+        ...savedInventory,
+        branchId: savedInventory.branchId ?? item.branchId ?? branch.id,
+        productId: savedInventory.productId ?? item.productId ?? item.productDto?.id,
+      }
+      setInventory((current) => {
+        const index = current.findIndex((entry) => updatedInventory.id != null && entry.id === updatedInventory.id
+          || String(entry.branchId ?? entry.branchDto?.id) === String(updatedInventory.branchId)
+            && String(entry.productId ?? entry.productDto?.id) === String(updatedInventory.productId))
+        if (index < 0) return [...current, updatedInventory]
+        return current.map((entry, entryIndex) => entryIndex === index ? updatedInventory : entry)
+      })
       setNotice('Stock updated.')
       await loadData()
+      return true
     } catch (error) {
       setNotice(`Could not update stock: ${error.message}`)
+      return false
     }
+  }
+
+  async function refreshStock() {
+    setInventoryTableKey((current) => current + 1)
+    await loadData()
   }
 
   async function saveCustomer(event) {
@@ -1302,10 +1413,21 @@ function App() {
     if (!window.confirm(`Deactivate ${employee.fullName}? They will no longer be able to sign in.`)) return
     try {
       await apiRequest(`/api/employees/${employee.id}`, { token, method: 'DELETE' })
-      setNotice('Cashier deactivated.')
+      setNotice('Employee deactivated.')
       await loadData()
     } catch (error) {
-      setNotice(`Could not deactivate cashier: ${error.message}`)
+      setNotice(`Could not deactivate employee: ${error.message}`)
+    }
+  }
+
+  async function reactivateEmployee(employee) {
+    if (!window.confirm(`Reactivate ${employee.fullName}? They will be able to sign in again.`)) return
+    try {
+      await apiRequest(`/api/employees/${employee.id}/reactivate`, { token, method: 'PATCH' })
+      setNotice('Employee reactivated.')
+      await loadData()
+    } catch (error) {
+      setNotice(`Could not reactivate employee: ${error.message}`)
     }
   }
 
@@ -1401,6 +1523,83 @@ function App() {
     }
   }
 
+  async function deleteStore() {
+    if (!store?.id) return
+    if (workspace.branches.length) {
+      setNotice('Delete all branches before deleting the store.')
+      return
+    }
+    if (!window.confirm(`Permanently delete ${store.brand}? Any remaining staff accounts will be deactivated and unassigned. Remove all branches, products, categories, and customers first. This cannot be undone.`)) return
+    try {
+      await apiRequest(`/api/stores/${store.id}`, { token, method: 'DELETE' })
+      localStorage.removeItem('tallyy.branch')
+      setWorkspace({ profile, store: null, branches: [], branch: null })
+      setProducts([])
+      setCategories([])
+      setInventory([])
+      setOrders([])
+      setCustomers([])
+      setEmployees([])
+      setRefunds([])
+      setShiftReports([])
+      setWorkspaceError('')
+      setNotice('Store deleted. Complete setup to create another store.')
+    } catch (error) {
+      setNotice(`Could not delete the store: ${error.message}`)
+    }
+  }
+
+  async function saveOwnProfile(event) {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    setProfileBusy(true)
+    try {
+      const updatedProfile = await apiRequest('/api/users/profile', {
+        token,
+        method: 'PATCH',
+        body: JSON.stringify({
+          fullName: form.get('fullName').trim(),
+          phone: form.get('phone').trim(),
+        }),
+      })
+      setWorkspace((current) => ({ ...current, profile: updatedProfile }))
+      setSession((current) => {
+        if (!current) return current
+        const updated = { ...current, user: updatedProfile }
+        localStorage.setItem(SESSION_KEY, JSON.stringify(updated))
+        return updated
+      })
+      setNotice('Profile saved.')
+    } catch (error) {
+      setNotice(`Could not save your profile: ${error.message}`)
+    } finally {
+      setProfileBusy(false)
+    }
+  }
+
+  async function changeOwnPassword(event) {
+    event.preventDefault()
+    const formElement = event.currentTarget
+    const form = new FormData(formElement)
+    setPasswordBusy(true)
+    try {
+      await apiRequest('/api/users/profile/password', {
+        token,
+        method: 'PATCH',
+        body: JSON.stringify({
+          currentPassword: form.get('currentPassword'),
+          newPassword: form.get('newPassword'),
+        }),
+      })
+      formElement.reset()
+      setNotice('Password changed successfully.')
+    } catch (error) {
+      setNotice(`Could not change your password: ${error.message}`)
+    } finally {
+      setPasswordBusy(false)
+    }
+  }
+
   async function saveCategory(event) {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
@@ -1461,7 +1660,52 @@ function App() {
 
   function holdCurrentSale() {
     if (!cart.length) return
-    const held = {
+    const held = createHeldSale()
+    const updated = [held, ...heldCarts]
+    try {
+      localStorage.setItem(heldCartStorageKey, JSON.stringify(updated))
+      setHeldCarts(updated)
+      clearSaleDraft()
+      setNotice('Sale held. Resume it from the held sales list.')
+      return true
+    } catch {
+      setNotice('Could not hold this sale in this browser. Check available local storage.')
+      return false
+    }
+  }
+
+  function resumeHeldSale(heldId) {
+    const held = heldCarts.find((item) => item.id === heldId)
+    if (!held) return
+    const currentSale = cart.length ? createHeldSale() : null
+    const updated = [
+      ...(currentSale ? [currentSale] : []),
+      ...heldCarts.filter((item) => item.id !== heldId),
+    ]
+    try {
+      localStorage.setItem(heldCartStorageKey, JSON.stringify(updated))
+    } catch {
+      setNotice('Could not update held sales in this browser. Check available local storage.')
+      return
+    }
+    setHeldCarts(updated)
+    const resumedItems = held.items || []
+    setCart(resumedItems)
+    setSelectedCustomerId(held.customerId || '')
+    setPaymentType(held.paymentType || 'CASH')
+    setDiscountType(held.discountType || 'RUPEES')
+    setDiscountValue(held.discountValue || '0')
+    setOrderNote(held.note || '')
+    const overStock = resumedItems
+      .filter((item) => item.quantity > Number(inventoryByProduct.get(String(item.product.id))?.quantity || 0))
+      .map((item) => item.product.name)
+    setNotice(overStock.length
+      ? `Sale resumed. Review stock for: ${overStock.join(', ')}.`
+      : 'Held sale resumed.')
+  }
+
+  function createHeldSale() {
+    return {
       id: `${Date.now()}`,
       items: cart,
       customerId: selectedCustomerId,
@@ -1471,34 +1715,6 @@ function App() {
       note: orderNote,
       createdAt: new Date().toISOString(),
     }
-    const updated = [held, ...heldCarts]
-    try {
-      localStorage.setItem(heldCartStorageKey, JSON.stringify(updated))
-      setHeldCarts(updated)
-      clearSaleDraft()
-      setNotice('Sale held. Resume it from the held sales list.')
-    } catch {
-      setNotice('Could not hold this sale in this browser. Check available local storage.')
-    }
-  }
-
-  function resumeHeldSale(heldId) {
-    const held = heldCarts.find((item) => item.id === heldId)
-    if (!held) return
-    setCart(held.items || [])
-    setSelectedCustomerId(held.customerId || '')
-    setPaymentType(held.paymentType || 'CASH')
-    setDiscountType(held.discountType || 'RUPEES')
-    setDiscountValue(held.discountValue || '0')
-    setOrderNote(held.note || '')
-    const updated = heldCarts.filter((item) => item.id !== heldId)
-    try {
-      localStorage.setItem(heldCartStorageKey, JSON.stringify(updated))
-    } catch {
-      setNotice('Could not update held sales in this browser. Check available local storage.')
-      return
-    }
-    setHeldCarts(updated)
   }
 
   async function openRefund(order) {
@@ -1568,24 +1784,35 @@ function App() {
 
   async function checkout(event) {
     event.preventDefault()
-    if (!branch?.id) {
-      setNotice('Choose a branch before creating a sale.')
-      return
-    }
-    if (!cart.length) return
-    if (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue < 0
-      || (discountType === 'PERCENTAGE' && parsedDiscountValue > 100)
-      || (discountType === 'RUPEES' && parsedDiscountValue > cartTotal)) {
-      setNotice('Enter a valid discount that does not exceed the sale total.')
-      return
-    }
-    setCheckoutBusy(true)
-    const selectedCustomer = customers.find((customer) => String(customer.id) === selectedCustomerId)
+    if (checkoutInFlightRef.current) return
+    checkoutInFlightRef.current = true
     try {
+      if (!branch?.id) {
+        setNotice('Choose a branch before creating a sale.')
+        return
+      }
+      if (!cart.length) return
+      if (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue < 0
+        || (discountType === 'PERCENTAGE' && parsedDiscountValue > 100)
+        || (discountType === 'RUPEES' && parsedDiscountValue > cartTotal)) {
+        setNotice('Enter a valid discount that does not exceed the sale total.')
+        return
+      }
+      const cashierDiscountExceedsLimit = profile.role === 'ROLE_BRANCH_CASHIER'
+        && (discountType === 'PERCENTAGE'
+          ? parsedDiscountValue > CASHIER_MAX_DISCOUNT_PERCENT
+          : parsedDiscountValue > cartTotal * (CASHIER_MAX_DISCOUNT_PERCENT / 100))
+      if (cashierDiscountExceedsLimit) {
+        setNotice(`Cashier discounts are limited to ${CASHIER_MAX_DISCOUNT_PERCENT}% of the subtotal.`)
+        return
+      }
+      setCheckoutBusy(true)
+      const selectedCustomer = customers.find((customer) => String(customer.id) === selectedCustomerId)
       const order = await apiRequest('/api/orders', {
         token,
         method: 'POST',
         body: JSON.stringify({
+          branchId: branch.id,
           paymentType,
           discountType,
           discountValue: parsedDiscountValue,
@@ -1603,12 +1830,16 @@ function App() {
       setNotice(`Checkout failed: ${error.message}`)
     } finally {
       setCheckoutBusy(false)
+      checkoutInFlightRef.current = false
     }
   }
 
   if (!session) return <AuthScreen onAuthenticated={authenticate} />
   if (workspaceLoading) {
     return <main className="loading-screen"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><div className="loading-indicator" /><p>Opening your workspace…</p></main>
+  }
+  if (workspaceError) {
+    return <main className="setup-page"><header className="topbar"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><button className="text-button" onClick={logout}>Sign out</button></header><div className="setup-card setup-error"><span className="empty-icon"><Icon name="layers" size={22} /></span><span className="section-kicker">WORKSPACE ACCESS</span><h1>We couldn’t load your workspace.</h1><p>{workspaceError}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Try again</button></div></main>
   }
   if (isPlatformAdmin) {
     return <PlatformAdminDashboard
@@ -1637,8 +1868,8 @@ function App() {
       <div className="setup-card setup-error"><span className="empty-icon"><Icon name="layers" size={22} /></span><span className="section-kicker">STORE ACCESS</span><h1>{store.brand} · {store.status.toLowerCase()}</h1><p>{statusMessage}</p></div>
     </main>
   }
-  if (workspaceError && !store && !isStoreAdmin) {
-    return <main className="setup-page"><header className="topbar"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><button className="text-button" onClick={logout}>Sign out</button></header><div className="setup-card setup-error"><span className="empty-icon"><Icon name="layers" size={22} /></span><span className="section-kicker">WORKSPACE ACCESS</span><h1>We couldn’t find your store.</h1><p>{workspaceError}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Try again</button></div></main>
+  if (store && isStoreAdmin && store.status === 'ACTIVE' && workspace.branches.length === 0) {
+    return <StoreSetup token={token} onComplete={setupComplete} onLogout={logout} existingStore={store} />
   }
   if (!store && isStoreAdmin) {
     return <StoreSetup token={token} onComplete={setupComplete} onLogout={logout} />
@@ -1663,12 +1894,11 @@ function App() {
         <div className="store-switcher">
           <span className="store-avatar">{(store?.brand || 'T').slice(0, 1).toUpperCase()}</span>
           <span className="store-switcher-copy"><b>{store?.brand || 'Your store'}</b><small>{branch?.name || 'Choose a branch'}</small></span>
-          {workspace.branches.length > 1 && <select aria-label="Select branch" value={branch?.id || ''} onChange={(event) => selectBranch(event.target.value)}><option value="" disabled>Branch</option>{workspace.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>}
           {workspace.branches.length <= 1 && <span className="store-chevron"><Icon name="chevron" size={15} /></span>}
         </div>
         <div className="nav-section-label">WORKSPACE</div>
         <nav className="main-nav" aria-label="Main navigation">
-          {roleNavigation.map((item) => <button key={item.id} className={`nav-item ${screen === item.id ? 'nav-item-active' : ''}`} onClick={() => setPage(item.id)}><Icon name={item.icon} size={18} /><span>{item.label}</span>{item.id === 'pos' && <span className="nav-shortcut">⌘1</span>}</button>)}
+          {roleNavigation.map((item) => <button key={item.id} className={`nav-item ${screen === item.id ? 'nav-item-active' : ''}`} onClick={() => setPage(item.id)}><Icon name={item.icon} size={18} /><span>{item.label}</span></button>)}
         </nav>
         {isStoreAdmin && <div className="sidebar-bottom"><span className="nav-section-label">YOUR PLAN</span><div className="plan-card"><span className="plan-icon"><Icon name="spark" size={17} /></span><b>Everyday, made easier.</b><p>Your store is set up and ready to grow.</p></div></div>}
         <div className="sidebar-profile">
@@ -1688,7 +1918,7 @@ function App() {
           <div className="header-actions">
             {workspace.branches.length > 1 && <label className="header-branch"><Icon name="layers" size={16} /><select aria-label="Select active branch" value={branch?.id || ''} onChange={(event) => selectBranch(event.target.value)}>{workspace.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select><Icon name="chevron" size={14} /></label>}
             <span className="header-date"><Icon name="clock" size={15} />{new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium' }).format(new Date())}</span>
-            <button className="profile-avatar header-avatar" title={profile.fullName || 'Profile'}>{(profile.fullName || 'U').slice(0, 1).toUpperCase()}</button>
+            <button className="profile-avatar header-avatar" title={profile.fullName || 'Profile'} aria-label="Open account settings" onClick={() => setPage('settings')}>{(profile.fullName || 'U').slice(0, 1).toUpperCase()}</button>
           </div>
         </header>
 
@@ -1697,7 +1927,7 @@ function App() {
         {dataLoading && <div className="sync-status"><span className="loading-indicator small" /> Syncing store data…</div>}
 
         {screen === 'overview' && <section className="page-body">
-          <div className="welcome-banner"><div><span className="banner-kicker">YOUR STORE AT A GLANCE</span><h2>{store?.brand || 'Your store'} <span>is in good shape.</span></h2><p>Here&apos;s what&apos;s happening at {branch?.name || 'your branch'} today.</p></div><button className="button button-light" onClick={() => setPage('pos')}>Start a sale <Icon name="arrow" size={16} /></button><div className="banner-orb" /></div>
+          <div className="welcome-banner"><div><span className="banner-kicker">YOUR STORE AT A GLANCE</span><h2>{store?.brand || 'Your store'}</h2><p>Sales and operations {isStoreOperator ? 'across your branches' : `at ${branch?.name || 'your branch'}`} today.</p></div><button className="button button-light" onClick={() => setPage('pos')}>Start a sale <Icon name="arrow" size={16} /></button><div className="banner-orb" /></div>
           <div className="metrics-grid">
             {profile.role === 'ROLE_BRANCH_MANAGER' ? <>
               <MetricCard label="Net sales today" value={formatMoney(todaySales - todayRefunds)} note="After recorded refunds" icon="receipt" accent="metric-purple" />
@@ -1718,7 +1948,7 @@ function App() {
           </div>
           <div className="dashboard-grid">
             <section className="surface recent-orders">
-              <div className="surface-head"><div><span className="section-kicker">YOUR BRANCH</span><h2>Recent orders</h2></div><button className="text-button" onClick={() => setPage('orders')}>View all <Icon name="arrow" size={15} /></button></div>
+              <div className="surface-head"><div><span className="section-kicker">{isStoreOperator ? 'ALL BRANCHES' : 'YOUR BRANCH'}</span><h2>Recent orders</h2></div><button className="text-button" onClick={() => setPage('orders')}>View all <Icon name="arrow" size={15} /></button></div>
               <OrdersTable orders={orders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)).slice(0, 5)} compact showBranch={isStoreOperator} />
               {!orders.length && <EmptyState icon="receipt" title="No sales just yet" message="Your completed sales will show up here." action={<button className="button button-secondary" onClick={() => setPage('pos')}>Make your first sale</button>} />}
             </section>
@@ -1740,7 +1970,7 @@ function App() {
             <section className="surface branch-chart-card"><div className="surface-head"><div><span className="section-kicker">TODAY</span><h2>Payment breakdown</h2></div></div><PaymentBreakdown data={paymentBreakdown} /></section>
             <section className="surface branch-chart-card"><div className="surface-head"><div><span className="section-kicker">ALL RECORDED ORDERS</span><h2>Top products</h2></div></div><ProductPerformanceChart products={productPerformance} /></section>
           </div>}
-          <div className="quick-actions"><span className="section-kicker">QUICK ACTIONS</span><div className="quick-action-grid"><button onClick={() => setPage('pos')}><span className="quick-icon quick-violet"><Icon name="bag" /></span><span><b>New sale</b><small>Ring up a customer</small></span><Icon name="arrow" size={16} /></button>{profile.role !== 'ROLE_BRANCH_MANAGER' && <button onClick={() => { setProductModal({}); setScreen('products') }}><span className="quick-icon quick-peach"><Icon name="plus" /></span><span><b>Add a product</b><small>Grow your catalog</small></span><Icon name="arrow" size={16} /></button>}<button onClick={() => setPage('inventory')}><span className="quick-icon quick-mint"><Icon name="layers" /></span><span><b>Update stock</b><small>Keep counts accurate</small></span><Icon name="arrow" size={16} /></button></div></div>
+          <div className="quick-actions"><span className="section-kicker">QUICK ACTIONS</span><div className="quick-action-grid"><button onClick={() => setPage('pos')}><span className="quick-icon quick-violet"><Icon name="bag" /></span><span><b>New sale</b><small>Ring up a customer</small></span><Icon name="arrow" size={16} /></button>{isStoreOperator && <button onClick={() => { setProductModal({}); setScreen('products') }}><span className="quick-icon quick-peach"><Icon name="plus" /></span><span><b>Add a product</b><small>Grow your catalog</small></span><Icon name="arrow" size={16} /></button>}<button onClick={() => setPage('inventory')}><span className="quick-icon quick-mint"><Icon name="layers" /></span><span><b>Update stock</b><small>Keep counts accurate</small></span><Icon name="arrow" size={16} /></button></div></div>
         </section>}
 
         {screen === 'pos' && <section className="page-body pos-layout">
@@ -1754,7 +1984,7 @@ function App() {
                 <span className="pos-product-info"><b>{product.name}</b><small>{product.categoryDto?.name || product.brand || 'Product'}</small><strong>{formatMoney(product.sellingPrice)}</strong></span>
                 <span className={`product-stock ${stockItem?.quantity <= 5 ? 'product-stock-low' : ''}`}>{stockItem ? `${stockItem.quantity} in stock` : 'No stock'}</span>
               </button>
-            })}</div> : <EmptyState icon="box" title="No products found" message={search ? 'Try another search or clear the search box.' : 'Add products to your catalog before making a sale.'} action={!search && profile.role !== 'ROLE_BRANCH_MANAGER' && <button className="button button-secondary" onClick={() => { setProductModal({}); setScreen('products') }}>Add a product</button>} />}
+            })}</div> : <EmptyState icon="box" title="No products found" message={search ? 'Try another search or clear the search box.' : 'Add products to your catalog before making a sale.'} action={!search && isStoreOperator && <button className="button button-secondary" onClick={() => { setProductModal({}); setScreen('products') }}>Add a product</button>} />}
           </div>
           <aside className="cart-panel">
             <div className="cart-head"><div><span className="section-kicker">CURRENT SALE</span><h2>Your basket</h2></div><div className="cart-head-actions"><span className="cart-count">{cart.reduce((sum, item) => sum + item.quantity, 0)} items</span><button type="button" className="text-button" disabled={!cart.length} onClick={clearSaleDraft}>Clear</button><button type="button" className="text-button" disabled={!cart.length} onClick={holdCurrentSale}>Hold</button></div></div>
@@ -1766,8 +1996,9 @@ function App() {
               <label>Customer<select ref={customerSelectRef} name="customerId" value={selectedCustomerId} onChange={(event) => setSelectedCustomerId(event.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.fullName}</option>)}</select></label>
               <div className="form-grid">
                 <label>Discount type<select value={discountType} onChange={(event) => setDiscountType(event.target.value)}><option value="RUPEES">Rupees</option><option value="PERCENTAGE">Percent</option></select></label>
-                <label>Discount<input ref={discountInputRef} type="number" min="0" max={discountType === 'PERCENTAGE' ? 100 : cartTotal} step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} /></label>
+                <label>Discount<input ref={discountInputRef} type="number" min="0" max={discountType === 'PERCENTAGE' ? (profile.role === 'ROLE_BRANCH_CASHIER' ? CASHIER_MAX_DISCOUNT_PERCENT : 100) : (profile.role === 'ROLE_BRANCH_CASHIER' ? cartTotal * (CASHIER_MAX_DISCOUNT_PERCENT / 100) : cartTotal)} step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} /></label>
               </div>
+              {profile.role === 'ROLE_BRANCH_CASHIER' && <p className="checkout-note">Cashier discounts are limited to {CASHIER_MAX_DISCOUNT_PERCENT}% of the subtotal.</p>}
               <label>Order note<input maxLength="500" value={orderNote} onChange={(event) => setOrderNote(event.target.value)} placeholder="Optional note for this sale" /></label>
               <label>Payment method<select name="paymentType" value={paymentType} onChange={(event) => setPaymentType(event.target.value)}><option value="CASH">Cash</option><option value="UPI">UPI</option><option value="CARD">Card</option></select></label>
               <div className="cart-total"><span>Subtotal</span><strong>{formatMoney(cartTotal)}</strong></div>
@@ -1785,48 +2016,79 @@ function App() {
         </section>}
 
         {screen === 'inventory' && <section className="page-body">
-          <div className="toolbar"><div><span className="section-kicker">STOCK CONTROL</span><p>{branch?.name || 'No branch selected'} · {inventory.length} tracked items</p></div><button className="button button-secondary" onClick={loadData}>Refresh stock</button></div>
-          {!branch ? <section className="surface"><EmptyState icon="layers" title="No branch assigned" message="Inventory is tracked separately for each branch." /></section> : <section className="surface table-surface"><InventoryTable inventory={inventory} products={products} branches={workspace.branches} showBranch={isStoreOperator} onSave={saveStock} /></section>}
+          <div className="toolbar"><div><span className="section-kicker">STOCK CONTROL</span><p>{branch?.name || 'No branch selected'} · {inventory.length} tracked items</p></div><button className="button button-secondary" onClick={refreshStock}>Refresh stock</button></div>
+          {!branch ? <section className="surface"><EmptyState icon="layers" title="No branch assigned" message="Inventory is tracked separately for each branch." /></section> : <section className="surface table-surface"><InventoryTable key={inventoryTableKey} inventory={inventory} products={products} branches={workspace.branches} showBranch={isStoreOperator} onSave={saveStock} /></section>}
         </section>}
 
         {screen === 'branches' && <section className="page-body">
           <div className="toolbar"><div><span className="section-kicker">STORE LOCATIONS</span><p>{workspace.branches.length} branch(es) serving your customers</p></div><button className="button button-primary" onClick={() => setBranchModal({})}><Icon name="plus" size={16} /> Add branch</button></div>
-          <section className="surface table-surface"><BranchesTable branches={workspace.branches} onEdit={setBranchModal} onDelete={deleteBranch} /></section>
+          <section className="surface table-surface"><BranchesTable branches={workspace.branches} onEdit={setBranchModal} onDelete={deleteBranch} canDelete={isStoreAdmin} /></section>
         </section>}
 
         {screen === 'orders' && <section className="page-body">
           <div className="toolbar"><div><span className="section-kicker">SALES HISTORY</span><p>{orders.length} orders · {formatMoney(orders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0))} in recorded sales</p></div><button className="button button-primary" onClick={() => setPage('pos')}><Icon name="plus" size={16} /> New sale</button></div>
-          <section className="surface table-surface">{orders.length ? <OrdersTable orders={orders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} onView={setOrderDetails} onReceipt={setReceiptOrder} onRefund={profile.role === 'ROLE_BRANCH_CASHIER' || profile.role === 'ROLE_BRANCH_MANAGER' ? openRefund : undefined} showBranch={isStoreOperator} /> : <EmptyState icon="receipt" title="Your first sale is just around the corner" message="Once you complete a checkout, the order history will appear here." action={<button className="button button-secondary" onClick={() => setPage('pos')}>Start a sale</button>} />}</section>
+          <section className="surface table-surface">{orders.length ? <OrdersTable orders={orders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} onView={setOrderDetails} onReceipt={setReceiptOrder} onRefund={canRefund ? openRefund : undefined} showBranch={isStoreOperator} /> : <EmptyState icon="receipt" title="Your first sale is just around the corner" message="Once you complete a checkout, the order history will appear here." action={<button className="button button-secondary" onClick={() => setPage('pos')}>Start a sale</button>} />}</section>
         </section>}
 
         {screen === 'refunds' && <section className="page-body">
           <div className="toolbar"><div><span className="section-kicker">RETURNS & ADJUSTMENTS</span><p>{refunds.length} refunds recorded {isStoreOperator ? 'across your store' : `for ${branch?.name || 'this branch'}`}</p></div><button className="button button-secondary" onClick={loadData}>Refresh refunds</button></div>
           <section className="surface table-surface">{refunds.length ? <RefundsTable refunds={refunds.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} showBranch={isStoreOperator} /> : <EmptyState icon="refresh" title="No refunds recorded" message="Refunds created from an order will appear here." />}</section>
-          <section className="surface table-surface eligible-orders"><div className="surface-head"><div><span className="section-kicker">ORDER LOOKUP</span><h2>Start a refund</h2></div></div>{orders.length ? <OrdersTable orders={orders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} onView={setOrderDetails} onRefund={openRefund} showBranch={isStoreOperator} /> : <EmptyState icon="receipt" title="No orders to return" message="Completed branch orders will appear here." />}</section>
         </section>}
 
         {screen === 'reports' && <section className="page-body">
           <div className="toolbar report-toolbar"><div><span className="section-kicker">{isStoreOperator ? 'STORE PERFORMANCE' : 'BRANCH PERFORMANCE'}</span><p>Transactions and refunds {isStoreOperator ? 'across your store' : `for ${branch?.name || 'this branch'}`}</p></div><div className="report-filters">{isStoreOperator && <label>Branch<select value={reportBranchId} onChange={(event) => setReportBranchId(event.target.value)}><option value="all">All branches</option>{workspace.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}<label>From<input type="date" value={reportStartDate} onChange={(event) => setReportStartDate(event.target.value)} /></label><label>To<input type="date" value={reportEndDate} onChange={(event) => setReportEndDate(event.target.value)} /></label><button className="button button-secondary" disabled={!reportOrders.length} onClick={() => downloadCsv(`tallyy-${branch?.name || 'store'}-transactions.csv`, ['Order', 'Branch', 'Date', 'Customer', 'Payment', 'Subtotal', 'Discount', 'Total'], reportOrders.map((order) => [order.id, order.branchName || workspace.branches.find((item) => String(item.id) === String(order.branchId))?.name, order.createdAt, order.customer?.fullName || 'Walk-in', order.paymentType, order.subtotalAmount ?? order.totalAmount, order.discountAmount ?? 0, order.totalAmount]))}><Icon name="download" size={16} /> Export CSV</button></div></div>
           {reportStartDate && reportEndDate && reportStartDate > reportEndDate && <div className="alert alert-error" role="alert">The start date must be on or before the end date.</div>}
           <div className="metrics-grid report-metrics"><MetricCard label="TRANSACTIONS" value={reportOrders.length} note="Orders in selected period" icon="receipt" accent="metric-purple" /><MetricCard label="NET SALES" value={formatMoney(reportSales - reportRefundTotal)} note="After recorded refunds" icon="chart" accent="metric-green" /><MetricCard label="REFUNDS" value={formatMoney(reportRefundTotal)} note={`${reportRefunds.length} refund${reportRefunds.length === 1 ? '' : 's'} recorded`} icon="refresh" accent="metric-orange" /></div>
-          <section className="surface table-surface">{reportOrders.length ? <OrdersTable orders={reportOrders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} onView={setOrderDetails} onReceipt={setReceiptOrder} onRefund={openRefund} showBranch={isStoreOperator} /> : <EmptyState icon="receipt" title="No transactions in this period" message="Change the dates or complete a sale to populate this report." />}</section>
+          <section className="surface table-surface">{reportOrders.length ? <OrdersTable orders={reportOrders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} onView={setOrderDetails} onReceipt={setReceiptOrder} showBranch={isStoreOperator} /> : <EmptyState icon="receipt" title="No transactions in this period" message="Change the dates or complete a sale to populate this report." />}</section>
+        </section>}
+
+        {screen === 'shift-reports' && <section className="page-body">
+          <div className="toolbar report-toolbar">
+            <div><span className="section-kicker">{isStoreOperator ? 'STORE-WIDE CLOSEOUTS' : 'BRANCH CLOSEOUTS'}</span><p>{visibleShiftReports.length} shift report(s) {isStoreOperator ? 'across your store' : `for ${branch?.name || 'this branch'}`}</p></div>
+            <div className="report-filters">
+              {isStoreOperator && <label>Branch<select value={shiftReportBranchId} onChange={(event) => setShiftReportBranchId(event.target.value)}><option value="all">All branches</option>{workspace.branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>}
+              <button className="button button-secondary" onClick={loadData} disabled={dataLoading}>{dataLoading ? 'Refreshing…' : 'Refresh reports'}</button>
+            </div>
+          </div>
+          <section className="surface table-surface"><ShiftReportsTable reports={visibleShiftReports} showBranch={isStoreOperator} /></section>
         </section>}
 
         {screen === 'employees' && <section className="page-body">
           <div className="toolbar"><div><span className="section-kicker">{isStoreOperator ? 'STORE TEAM' : 'BRANCH TEAM'}</span><p>{employees.filter((employee) => employee.active !== false).length} active employee(s) {isStoreOperator ? `across ${workspace.branches.length} branch(es)` : `at ${branch?.name || 'this branch'}`}</p></div><button className="button button-primary" onClick={() => setEmployeeModal({ role: 'ROLE_BRANCH_CASHIER', branchId: branch?.id })}><Icon name="plus" size={16} /> Add employee</button></div>
-          <section className="surface table-surface"><EmployeesTable employees={employees} branches={workspace.branches} showBranch={isStoreOperator} canManageStoreManagers={isStoreAdmin} onEdit={(employee) => setEmployeeModal(employee)} onDeactivate={deactivateEmployee} onResetPassword={setPasswordResetEmployee} /></section>
+          <section className="surface table-surface"><EmployeesTable employees={employees} branches={workspace.branches} showBranch={isStoreOperator} canManageStoreManagers={isStoreAdmin} onEdit={(employee) => setEmployeeModal(employee)} onDeactivate={deactivateEmployee} onReactivate={reactivateEmployee} onResetPassword={setPasswordResetEmployee} /></section>
         </section>}
 
         {screen === 'settings' && <section className="page-body">
-          <div className="toolbar"><div><span className="section-kicker">STORE PROFILE</span><p>{isStoreAdmin ? 'Update your store details and contact information.' : 'Store details are maintained by the owner.'}</p></div></div>
-          <section className="surface settings-surface"><form className="form-stack" onSubmit={saveStoreDetails}>
-            <label>Store name<input name="brand" defaultValue={store?.brand || ''} readOnly={!isStoreAdmin} required /></label>
-            <label>Description<textarea name="description" rows="3" defaultValue={store?.description || ''} readOnly={!isStoreAdmin} /></label>
-            <label>Store type<input name="storeType" defaultValue={store?.storeType || ''} readOnly={!isStoreAdmin} /></label>
-            <label>Address<input name="address" defaultValue={store?.contact?.address || ''} readOnly={!isStoreAdmin} /></label>
-            <div className="form-grid"><label>Contact phone<input name="phone" type="tel" defaultValue={store?.contact?.phone || ''} readOnly={!isStoreAdmin} /></label><label>Contact email<input name="email" type="email" defaultValue={store?.contact?.email || ''} readOnly={!isStoreAdmin} /></label></div>
-            {isStoreAdmin && <button className="button button-primary">Save store details</button>}
-          </form></section>
+          {store && <><div className="toolbar"><div><span className="section-kicker">STORE PROFILE</span><p>{isStoreAdmin ? 'Update your store details and contact information.' : 'Store details are maintained by the owner.'}</p></div></div>
+            <section className="surface settings-surface"><form className="form-stack" onSubmit={saveStoreDetails}>
+              <label>Store name<input name="brand" defaultValue={store.brand || ''} readOnly={!isStoreAdmin} required /></label>
+              <label>Description<textarea name="description" rows="3" maxLength="1000" defaultValue={store.description || ''} readOnly={!isStoreAdmin} /></label>
+              <label>Store type<input name="storeType" defaultValue={store.storeType || ''} readOnly={!isStoreAdmin} /></label>
+              <label>Address<input name="address" defaultValue={store.contact?.address || ''} readOnly={!isStoreAdmin} /></label>
+              <div className="form-grid"><label>Contact phone<input name="phone" type="tel" defaultValue={store.contact?.phone || ''} readOnly={!isStoreAdmin} /></label><label>Contact email<input name="email" type="email" defaultValue={store.contact?.email || ''} readOnly={!isStoreAdmin} /></label></div>
+              {isStoreAdmin && <button className="button button-primary">Save store details</button>}
+            </form></section></>}
+          {isStoreAdmin && store && <section className="surface settings-surface settings-danger-zone">
+            <div><span className="section-kicker">DANGER ZONE</span><h2>Delete store</h2><p>Delete all branches and store products, categories, and customers first. Any remaining staff accounts will be deactivated and unassigned.</p></div>
+            <button className="button button-danger" onClick={deleteStore} disabled={workspace.branches.length > 0}>Delete store</button>
+          </section>}
+          <section className="surface settings-surface">
+            <div className="surface-head"><div><span className="section-kicker">YOUR ACCOUNT</span><h2>Profile</h2></div></div>
+            <form className="form-stack" onSubmit={saveOwnProfile}>
+              <label>Full name<input name="fullName" defaultValue={profile.fullName || ''} maxLength="120" required /></label>
+              <label>Email<input value={profile.email || ''} readOnly /></label>
+              <label>Phone<input name="phone" type="tel" defaultValue={profile.phone || ''} maxLength="32" /></label>
+              <button className="button button-primary" disabled={profileBusy}>{profileBusy ? 'Saving…' : 'Save profile'}</button>
+            </form>
+          </section>
+          <section className="surface settings-surface">
+            <div className="surface-head"><div><span className="section-kicker">ACCOUNT SECURITY</span><h2>Change your password</h2></div></div>
+            <form className="form-stack" onSubmit={changeOwnPassword}>
+              <label>Current password<input name="currentPassword" type="password" autoComplete="current-password" required /></label>
+              <label>New password<input name="newPassword" type="password" minLength="8" maxLength="72" autoComplete="new-password" required /><small className="field-help">Use 8–72 characters.</small></label>
+              <button className="button button-primary" disabled={passwordBusy}>{passwordBusy ? 'Updating…' : 'Update password'}</button>
+            </form>
+          </section>
         </section>}
 
         {screen === 'customers' && <section className="page-body">
@@ -1868,8 +2130,8 @@ function App() {
           <div className="form-grid"><label>SKU<input name="sku" defaultValue={productModal.sku || ''} /></label><label>Brand<input name="brand" defaultValue={productModal.brand || ''} /></label></div>
           <div className="form-grid"><label>Price<input name="sellingPrice" type="number" step="0.01" min="0" defaultValue={productModal.sellingPrice ?? ''} required /></label><label>MRP<input name="mrp" type="number" step="0.01" min="0" defaultValue={productModal.mrp ?? ''} required /></label></div>
           <label>Category<select name="categoryId" defaultValue={productModal.categoryId || productModal.categoryDto?.id || ''} required><option value="" disabled>Select category</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
-          <label>Description<textarea name="description" rows="3" defaultValue={productModal.description || ''} /></label>
-          <label>Image URL<input name="image" type="url" defaultValue={productModal.image || ''} placeholder="https://…" /></label>
+          <label>Description<textarea name="description" rows="3" maxLength="1000" defaultValue={productModal.description || ''} /></label>
+          <label>Image URL<input name="image" type="url" maxLength="2048" defaultValue={productModal.image || ''} placeholder="https://…" /></label>
           <div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setProductModal(null)}>Cancel</button><button className="button button-primary">{productModal.id ? 'Save changes' : 'Add product'}</button></div>
         </form>}
       </Modal>}
@@ -1908,7 +2170,7 @@ function App() {
         <div className="receipt-lines">{(orderDetails.items || []).map((item) => <div className="receipt-line" key={item.id || item.productId}><span>{item.productDto?.name || `Product #${item.productId}`} <small>× {item.quantity}</small></span><b>{formatMoney(item.price)}</b></div>)}</div>
         <div className="receipt-totals"><div><span>Subtotal</span><b>{formatMoney(orderDetails.subtotalAmount ?? orderDetails.totalAmount)}</b></div>{Number(orderDetails.discountAmount) > 0 && <div><span>Discount</span><b>-{formatMoney(orderDetails.discountAmount)}</b></div>}<div className="receipt-grand-total"><span>Total</span><b>{formatMoney(orderDetails.totalAmount)}</b></div></div>
         {orderDetails.note && <p className="order-note"><b>Note:</b> {orderDetails.note}</p>}
-        <div className="modal-actions"><button className="button button-secondary" onClick={() => { setReceiptOrder(orderDetails); setOrderDetails(null) }}>Print receipt</button>{profile.role === 'ROLE_BRANCH_CASHIER' && <button className="button button-primary" onClick={() => { setRefundOrder(orderDetails); setOrderDetails(null); openRefund(orderDetails) }}>Refund items</button>}</div>
+        <div className="modal-actions"><button className="button button-secondary" onClick={() => { setReceiptOrder(orderDetails); setOrderDetails(null) }}>Print receipt</button>{canRefund && <button className="button button-primary" onClick={() => { setRefundOrder(orderDetails); setOrderDetails(null); openRefund(orderDetails) }}>Refund items</button>}</div>
       </div></Modal>}
 
       {receiptOrder && <Modal title={`Receipt · Order #${receiptOrder.id}`} onClose={() => setReceiptOrder(null)}><section id="tallyy-receipt" className="receipt-print">
@@ -1930,7 +2192,7 @@ function App() {
             return <option key={item.productId} value={item.productId}>{item.productName} · {Number(item.quantity) - refunded} left to refund</option>
           })}</select></label>
           <label>Quantity<input name="quantity" type="number" min="1" max={selectedRefundItem ? selectedRefundItem.quantity - orderRefunds.filter((refund) => String(refund.productId) === String(selectedRefundItem.productId)).reduce((sum, refund) => sum + Number(refund.quantity || 0), 0) : 1} value={refundQuantity} onChange={(event) => setRefundQuantity(event.target.value)} required /></label>
-          <label>Reason<textarea name="reason" rows="2" maxLength="300" placeholder="Optional reason for this refund" /></label>
+          <label>Reason<textarea name="reason" rows="2" maxLength="1000" placeholder="Optional reason for this refund" /></label>
           <label className="checkbox-label"><input type="checkbox" name="returnToStock" defaultChecked /> Return item to branch stock</label>
           <p className="refund-help">The refund amount is calculated from the original discounted sale price.</p>
           <div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setRefundOrder(null)}>Cancel</button><button className="button button-primary" disabled={refundLoading}>Record refund</button></div>
@@ -1964,7 +2226,17 @@ function InventoryTable({ inventory, products, branches, showBranch = false, onS
     const branchId = item.branchId ?? item.branchDto?.id
     const quantityKey = `${branchId}.${productId}`
     const value = quantities[quantityKey] ?? item.quantity ?? 0
-    return <tr key={item.id || quantityKey}>{showBranch && <td>{item.branchName || item.branchDto?.name || branches.find((entry) => String(entry.id) === String(branchId))?.name || 'Branch'}</td>}<td><div className="table-product"><span className="product-thumb">{product?.name?.slice(0, 1) || 'P'}</span><span><b>{product?.name || 'Product'}</b><small>{product?.brand || '—'}</small></span></div></td><td className="muted-cell">{product?.sku || '—'}</td><td><input className="stock-input" type="number" min="0" step="1" value={value} onChange={(event) => setQuantities((current) => ({ ...current, [quantityKey]: event.target.value }))} aria-label={`Quantity for ${product?.name || 'product'} at ${item.branchName || 'branch'}`} /></td><td><span className={`stock-pill ${Number(value) <= 5 ? 'stock-pill-low' : ''}`}>{Number(value) <= 5 ? 'Low stock' : 'In stock'}</span></td><td><button className="button button-secondary button-small" onClick={() => onSave({ ...item, productId, branchId }, value)}>Save</button></td></tr>
+    async function saveRow() {
+      const saved = await onSave({ ...item, productId, branchId }, value)
+      if (saved) {
+        setQuantities((current) => {
+          const updated = { ...current }
+          delete updated[quantityKey]
+          return updated
+        })
+      }
+    }
+    return <tr key={item.id || quantityKey}>{showBranch && <td>{item.branchName || item.branchDto?.name || branches.find((entry) => String(entry.id) === String(branchId))?.name || 'Branch'}</td>}<td><div className="table-product"><span className="product-thumb">{product?.name?.slice(0, 1) || 'P'}</span><span><b>{product?.name || 'Product'}</b><small>{product?.brand || '—'}</small></span></div></td><td className="muted-cell">{product?.sku || '—'}</td><td><input className="stock-input" type="number" min="0" step="1" value={value} onChange={(event) => setQuantities((current) => ({ ...current, [quantityKey]: event.target.value }))} aria-label={`Quantity for ${product?.name || 'product'} at ${item.branchName || 'branch'}`} /></td><td><span className={`stock-pill ${Number(value) <= 5 ? 'stock-pill-low' : ''}`}>{Number(value) <= 5 ? 'Low stock' : 'In stock'}</span></td><td><button className="button button-secondary button-small" onClick={saveRow}>Save</button></td></tr>
   })}</tbody></table></div>
 }
 
@@ -2022,7 +2294,13 @@ function RefundsTable({ refunds, showBranch = false }) {
   return <div className="table-scroll"><table><thead><tr><th>REFUND</th><th>DATE</th><th>PRODUCT</th>{showBranch && <th>BRANCH</th>}<th>QTY</th><th>CASHIER</th><th className="align-right">AMOUNT</th></tr></thead><tbody>{refunds.map((refund) => <tr key={refund.id}><td><span className="order-id">#{refund.id}</span></td><td className="muted-cell">{formatDate(refund.createdAt)}</td><td>Order #{refund.orderId} · Product #{refund.productId}</td>{showBranch && <td>{refund.branchName || `Branch #${refund.branchId}`}</td>}<td>{refund.quantity ?? '—'}</td><td>{refund.cashierName || '—'}</td><td className="align-right price-cell">{formatMoney(refund.amount)}</td></tr>)}</tbody></table></div>
 }
 
-function EmployeesTable({ employees, branches = [], showBranch = false, canManageStoreManagers = false, onEdit, onDeactivate, onResetPassword }) {
+function ShiftReportsTable({ reports, showBranch = false }) {
+  if (!reports.length) return <EmptyState icon="clock" title="No shift reports yet" message="Cashier shifts will appear here after they are started." />
+  const sortedReports = reports.slice().sort((left, right) => new Date(right.shiftStart) - new Date(left.shiftStart))
+  return <div className="table-scroll"><table><thead><tr><th>CASHIER</th>{showBranch && <th>BRANCH</th>}<th>STARTED</th><th>ENDED</th><th className="align-right">SALES</th><th className="align-right">REFUNDS</th><th className="align-right">NET</th></tr></thead><tbody>{sortedReports.map((report) => <tr key={report.id}><td><b>{report.cashier?.fullName || `Cashier #${report.cashierId}`}</b></td>{showBranch && <td>{report.branchName || `Branch #${report.branchId}`}</td>}<td className="muted-cell">{formatDate(report.shiftStart)}</td><td className="muted-cell">{report.shiftEnd ? formatDate(report.shiftEnd) : 'In progress'}</td><td className="align-right">{formatMoney(report.totalSales || 0)}</td><td className="align-right">{formatMoney(report.totalRefunds || 0)}</td><td className="align-right price-cell">{formatMoney(report.netSale ?? (Number(report.totalSales || 0) - Number(report.totalRefunds || 0)))}</td></tr>)}</tbody></table></div>
+}
+
+function EmployeesTable({ employees, branches = [], showBranch = false, canManageStoreManagers = false, onEdit, onDeactivate, onReactivate, onResetPassword }) {
   if (!employees.length) return <EmptyState icon="people" title="No employees assigned" message="Add the employees who work in your store." />
   return <div className="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>ROLE</th>{showBranch && <th>BRANCH</th>}<th>EMAIL</th><th>PHONE</th><th>STATUS</th><th aria-label="Actions" /></tr></thead><tbody>{employees.map((employee) => <tr key={employee.id}>
     <td><div className="table-product"><span className="customer-avatar">{employee.fullName?.slice(0, 1) || 'C'}</span><span><b>{employee.fullName}</b></span></div></td>
@@ -2030,16 +2308,16 @@ function EmployeesTable({ employees, branches = [], showBranch = false, canManag
     {showBranch && <td>{branches.find((item) => String(item.id) === String(employee.branchId))?.name || '—'}</td>}
     <td className="muted-cell">{employee.email}</td><td>{employee.phone || '—'}</td>
     <td><span className={`status-pill ${employee.active === false ? 'status-pill-closed' : 'status-pill-active'}`}>{employee.active === false ? 'Inactive' : 'Active'}</span></td>
-    <td><div className="row-actions">{employee.active !== false && (employee.role !== 'ROLE_STORE_MANAGER' || canManageStoreManagers) && <><button className="icon-button" onClick={() => onEdit(employee)} title="Edit employee" aria-label={`Edit ${employee.fullName}`}><Icon name="edit" size={16} /></button><button className="icon-button" onClick={() => onResetPassword(employee)} title="Reset password" aria-label={`Reset password for ${employee.fullName}`}><Icon name="key" size={16} /></button><button className="icon-button danger-icon" onClick={() => onDeactivate(employee)} title="Deactivate employee" aria-label={`Deactivate ${employee.fullName}`}><Icon name="close" size={16} /></button></>}</div></td>
+    <td><div className="row-actions">{employee.active !== false && (employee.role !== 'ROLE_STORE_MANAGER' || canManageStoreManagers) && <><button className="icon-button" onClick={() => onEdit(employee)} title="Edit employee" aria-label={`Edit ${employee.fullName}`}><Icon name="edit" size={16} /></button><button className="icon-button" onClick={() => onResetPassword(employee)} title="Reset password" aria-label={`Reset password for ${employee.fullName}`}><Icon name="key" size={16} /></button><button className="icon-button danger-icon" onClick={() => onDeactivate(employee)} title="Deactivate employee" aria-label={`Deactivate ${employee.fullName}`}><Icon name="close" size={16} /></button></>}{employee.active === false && (employee.role !== 'ROLE_STORE_MANAGER' || canManageStoreManagers) && <><button className="icon-button" onClick={() => onEdit(employee)} title="Edit employee" aria-label={`Edit ${employee.fullName}`}><Icon name="edit" size={16} /></button><button className="icon-button" onClick={() => onReactivate(employee)} title="Reactivate employee" aria-label={`Reactivate ${employee.fullName}`}><Icon name="check" size={16} /></button></>}</div></td>
   </tr>)}</tbody></table></div>
 }
 
-function BranchesTable({ branches, onEdit, onDelete }) {
+function BranchesTable({ branches, onEdit, onDelete, canDelete = false }) {
   if (!branches.length) return <EmptyState icon="layers" title="No branches yet" message="Add your first branch to begin tracking local sales and inventory." />
   return <div className="table-scroll"><table><thead><tr><th>BRANCH</th><th>ADDRESS</th><th>PHONE</th><th>HOURS</th><th>MANAGER</th><th aria-label="Actions" /></tr></thead><tbody>{branches.map((item) => <tr key={item.id}>
     <td><div className="table-product"><span className="customer-avatar">{item.name?.slice(0, 1) || 'B'}</span><span><b>{item.name}</b><small>{item.workingDays?.join(', ') || 'Working days not set'}</small></span></div></td>
     <td>{item.address || '—'}</td><td>{item.phone || '—'}</td><td>{item.openTime && item.closeTime ? `${item.openTime.slice(0, 5)}–${item.closeTime.slice(0, 5)}` : '—'}</td><td>{item.manager?.fullName || 'Unassigned'}</td>
-    <td><div className="row-actions"><button className="icon-button" onClick={() => onEdit(item)} title="Edit branch" aria-label={`Edit ${item.name}`}><Icon name="edit" size={16} /></button><button className="icon-button danger-icon" onClick={() => onDelete(item)} title="Delete branch" aria-label={`Delete ${item.name}`}><Icon name="trash" size={16} /></button></div></td>
+    <td><div className="row-actions"><button className="icon-button" onClick={() => onEdit(item)} title="Edit branch" aria-label={`Edit ${item.name}`}><Icon name="edit" size={16} /></button>{canDelete && <button className="icon-button danger-icon" onClick={() => onDelete(item)} title="Delete branch" aria-label={`Delete ${item.name}`}><Icon name="trash" size={16} /></button>}</div></td>
   </tr>)}</tbody></table></div>
 }
 

@@ -1,16 +1,19 @@
 package com.tally.service.impl;
 
 import com.tally.configuration.JWTProvider;
+import com.tally.domain.UserRole;
 import com.tally.exceptions.UserException;
 import com.tally.model.User;
 import com.tally.payload.dto.PasswordChangeDto;
 import com.tally.payload.dto.ProfileUpdateDto;
 import com.tally.repository.UserRepository;
+import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,9 +67,24 @@ public class UserServiceImpl implements UserService {
     @Override
     public User getUserById(Long id) throws UserException{
         User user = userRepository.findById(id).orElseThrow(
-                () -> new UserException("User Not Found!")
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "User not found.")
         );
+        User actor = getCurrentUser();
+        boolean canManageStore = StoreAccess.canManageStore(actor, getUserStore(user));
+        boolean canManageBranch = user.getBranch() != null
+                && StoreAccess.canManageBranch(actor, user.getBranch());
+        if (!java.util.Objects.equals(actor.getId(), user.getId())
+                && actor.getRole() != UserRole.ROLE_ADMIN
+                && !canManageStore
+                && !canManageBranch) {
+            throw new AccessDeniedException("You do not have access to this user's details.");
+        }
         return user;
+    }
+
+    private com.tally.model.Store getUserStore(User user) {
+        if (user.getStore() != null) return user.getStore();
+        return user.getBranch() == null ? null : user.getBranch().getStore();
     }
 
     @Override

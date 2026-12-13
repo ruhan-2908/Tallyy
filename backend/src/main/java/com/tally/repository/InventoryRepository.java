@@ -22,4 +22,6 @@ public interface InventoryRepository extends JpaRepository<Inventory,Long> {
     );
 
     List<Inventory> findByBranchId(Long branchId);
+
+    void deleteByProductId(Long productId);
 }

@@ -79,6 +79,16 @@
   background: #ebe5fb;
 }
 
+.button-danger {
+  color: #a83349;
+  background: #fff0f2;
+  border-color: #f5d2d8;
+}
+
+.button-danger:hover:not(:disabled) {
+  background: #ffe4e8;
+}
+
 .button-light {
   color: #5138b2;
   background: white;
@@ -614,14 +624,6 @@
   text-overflow: ellipsis;
   text-transform: capitalize;
   white-space: nowrap;
-}
-
-.store-switcher select {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  opacity: 0;
-  cursor: pointer;
 }
 
 .store-chevron {
@@ -2274,9 +2276,18 @@ tbody tr:hover {
     gap: 0;
   }
 
-  .header-date,
-  .header-branch {
+  .header-date {
     display: none;
+  }
+
+  .header-branch {
+    gap: 4px;
+    padding: 5px 6px;
+  }
+
+  .header-branch select {
+    max-width: 76px;
+    font-size: 9px;
   }
 
   .header-avatar {
@@ -2508,6 +2519,10 @@ tbody tr:hover {
 }
 
 @media (max-width: 370px) {
+  .header-branch select {
+    max-width: 54px;
+  }
+
   .metric-card {
     padding: 10px;
   }
@@ -3075,6 +3090,24 @@ tbody tr:hover {
   cursor: default;
 }
 
+.settings-danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+}
+
+.settings-danger-zone h2 {
+  margin: 6px 0;
+  font-size: 15px;
+}
+
+.settings-danger-zone p {
+  margin: 0;
+  color: #898592;
+  font-size: 11px;
+}
+
 .report-metrics {
   margin-top: 0;
 }
@@ -3375,6 +3408,11 @@ tbody tr:hover {
   .store-trend-panel,
   .settings-surface {
     padding: 15px;
+  }
+
+  .settings-danger-zone {
+    align-items: flex-start;
+    flex-direction: column;
   }
 
   .trend-period {

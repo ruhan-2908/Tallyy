@@ -9,7 +9,11 @@ import com.tally.model.StoreContact;
 import com.tally.model.User;
 import com.tally.payload.dto.StoreDto;
 import com.tally.repository.BranchRepository;
+import com.tally.repository.CategoryRepository;
+import com.tally.repository.CustomerRepository;
+import com.tally.repository.ProductRepository;
 import com.tally.repository.StoreRepository;
+import com.tally.repository.UserRepository;
 import com.tally.service.StoreAccess;
 import com.tally.service.StoreService;
 import com.tally.service.UserService;
@@ -28,6 +32,10 @@ public class StoreServiceImpl implements StoreService {
 
     private final StoreRepository storeRepository;
     private final BranchRepository branchRepository;
+    private final CategoryRepository categoryRepository;
+    private final CustomerRepository customerRepository;
+    private final ProductRepository productRepository;
+    private final UserRepository userRepository;
     private final UserService userService;
 
     @Override
@@ -114,12 +122,32 @@ public class StoreServiceImpl implements StoreService {
     public void deleteStore(Long id) throws UserException {
         Store store = getStore(id);
         User currentUser = userService.getCurrentUser();
-        if (!StoreAccess.canManageStore(currentUser, store)) {
+        boolean isOwner = currentUser.getRole() == UserRole.ROLE_STORE_ADMIN
+                && store.getStoreAdmin() != null
+                && java.util.Objects.equals(currentUser.getId(), store.getStoreAdmin().getId());
+        if (!isOwner) {
             throw new AccessDeniedException("You cannot delete this store.");
         }
         if (!branchRepository.findByStoreId(id).isEmpty()) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Delete or move the store's branches before deleting the store.");
         }
+        if (!productRepository.findByStoreId(id).isEmpty()
+                || !categoryRepository.findByStoreId(id).isEmpty()
+                || !customerRepository.findByStoreId(id).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Delete the store's products, categories, and customers before deleting the store.");
+        }
+        List<User> assignedUsers = userRepository.findByStore(store);
+        for (User assignedUser : assignedUsers) {
+            boolean assignedUserIsOwner = store.getStoreAdmin() != null
+                    && java.util.Objects.equals(assignedUser.getId(), store.getStoreAdmin().getId());
+            assignedUser.setStore(null);
+            assignedUser.setBranch(null);
+            if (!assignedUserIsOwner) {
+                assignedUser.setActive(false);
+            }
+        }
+        userRepository.saveAll(assignedUsers);
         storeRepository.delete(store);
     }
 

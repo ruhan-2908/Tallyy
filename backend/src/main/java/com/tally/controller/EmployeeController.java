@@ -56,6 +56,11 @@ public class EmployeeController {
                 .build());
     }
 
+    @PatchMapping("/{id}/reactivate")
+    public ResponseEntity<UserDto> reactivateEmployee(@PathVariable Long id) throws Exception {
+        return ResponseEntity.ok(employeeService.reactivateEmployee(id));
+    }
+
     @PatchMapping("/{id}/password")
     public ResponseEntity<ApiResponse> resetEmployeePassword(
             @PathVariable Long id,

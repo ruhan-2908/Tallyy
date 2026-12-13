@@ -7,13 +7,14 @@ import com.tally.model.Store;
 import com.tally.model.User;
 import com.tally.payload.dto.ProductDto;
 import com.tally.repository.CategoryRepository;
+import com.tally.repository.InventoryRepository;
+import com.tally.repository.OrderItemRepository;
 import com.tally.repository.ProductRepository;
 import com.tally.repository.StoreRepository;
+import com.tally.service.AccessGuard;
 import com.tally.service.ProductService;
-import com.tally.service.StoreAccess;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -29,15 +30,18 @@ public class ProductServiceImpl implements ProductService {
     private final ProductRepository productRepository;
     private final StoreRepository storeRepository;
     private final CategoryRepository categoryRepository;
+    private final InventoryRepository inventoryRepository;
+    private final OrderItemRepository orderItemRepository;
+    private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public ProductDto createProduct(ProductDto productDto, User user) {
         Store store = getStore(productDto.getStoreId());
-        requireStoreManager(user, store);
+        accessGuard.requireStoreManagement(user, store);
         Category category = getCategory(productDto.getCategoryId());
         requireCategoryInStore(category, store);
-        validatePrices(productDto);
+        validatePrices(productDto.getMrp(), productDto.getSellingPrice(), true);
 
         Product product = Product.builder()
                 .name(requiredName(productDto.getName()))
@@ -57,9 +61,7 @@ public class ProductServiceImpl implements ProductService {
     @Transactional
     public ProductDto updateProduct(Long id, ProductDto productDto, User user) {
         Product product = getProduct(id);
-        requireStoreManager(user, product.getStore());
-        validatePrices(productDto);
-
+        accessGuard.requireStoreManagement(user, product.getStore());
         if (productDto.getName() != null) product.setName(requiredName(productDto.getName()));
         if (productDto.getSku() != null) product.setSku(getSku(productDto.getSku()));
         if (productDto.getDescription() != null) product.setDescription(productDto.getDescription());
@@ -72,6 +74,7 @@ public class ProductServiceImpl implements ProductService {
             requireCategoryInStore(category, product.getStore());
             product.setCategory(category);
         }
+        validatePrices(product.getMrp(), product.getSellingPrice(), true);
         return ProductMapper.toDTO(productRepository.save(product));
     }
 
@@ -79,15 +82,21 @@ public class ProductServiceImpl implements ProductService {
     @Transactional
     public void deleteProduct(Long id, User user) {
         Product product = getProduct(id);
-        requireStoreManager(user, product.getStore());
-        productRepository.delete(product);
+        accessGuard.requireStoreManagement(user, product.getStore());
+        if (orderItemRepository.existsByProductId(id)) {
+            product.setActive(false);
+            productRepository.save(product);
+        } else {
+            inventoryRepository.deleteByProductId(id);
+            productRepository.delete(product);
+        }
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<ProductDto> getProductsByStoreId(Long storeId, User user) {
         Store store = getStore(storeId);
-        requireStoreAccess(user, store);
+        accessGuard.requireStoreAccess(user, store);
         return productRepository.getProductsByStoreId(storeId).stream()
                 .map(ProductMapper::toDTO)
                 .toList();
@@ -97,7 +106,7 @@ public class ProductServiceImpl implements ProductService {
     @Transactional(readOnly = true)
     public List<ProductDto> searchByKeyword(Long storeId, String keyword, User user) {
         Store store = getStore(storeId);
-        requireStoreAccess(user, store);
+        accessGuard.requireStoreAccess(user, store);
         if (keyword == null || keyword.isBlank()) return List.of();
         return productRepository.searchByKeyword(storeId, keyword.trim()).stream()
                 .map(ProductMapper::toDTO)
@@ -128,28 +137,21 @@ public class ProductServiceImpl implements ProductService {
         );
     }
 
-    private void requireStoreAccess(User user, Store store) {
-        if (!StoreAccess.canAccessStore(user, store)) {
-            throw new AccessDeniedException("You do not have access to this store.");
-        }
-    }
-
-    private void requireStoreManager(User user, Store store) {
-        if (!StoreAccess.canManageStore(user, store)) {
-            throw new AccessDeniedException("Only a store administrator or store manager can manage products.");
-        }
-    }
-
     private void requireCategoryInStore(Category category, Store store) {
         if (category.getStore() == null || !Objects.equals(category.getStore().getId(), store.getId())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The category does not belong to this store.");
         }
     }
 
-    private void validatePrices(ProductDto productDto) {
-        if (productDto.getMrp() != null && productDto.getMrp() < 0
-                || productDto.getSellingPrice() != null && productDto.getSellingPrice() < 0) {
+    private void validatePrices(Double mrp, Double sellingPrice, boolean requireBoth) {
+        if (requireBoth && (mrp == null || sellingPrice == null)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "MRP and selling price are required.");
+        }
+        if (mrp != null && mrp < 0 || sellingPrice != null && sellingPrice < 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Prices cannot be negative.");
+        }
+        if (mrp != null && sellingPrice != null && sellingPrice > mrp) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selling price cannot exceed MRP.");
         }
     }
 

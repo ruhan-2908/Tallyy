@@ -1839,9 +1839,6 @@ function App() {
   if (workspaceLoading) {
     return <main className="loading-screen"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><div className="loading-indicator" /><p>Opening your workspace…</p></main>
   }
-  if (workspaceError) {
-    return <main className="setup-page"><header className="topbar"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><button className="text-button" onClick={logout}>Sign out</button></header><div className="setup-card setup-error"><span className="empty-icon"><Icon name="layers" size={22} /></span><span className="section-kicker">WORKSPACE ACCESS</span><h1>We couldn’t load your workspace.</h1><p>{workspaceError}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Try again</button></div></main>
-  }
   if (isPlatformAdmin) {
     return <PlatformAdminDashboard
       profile={profile}
@@ -1868,6 +1865,9 @@ function App() {
       <header className="topbar"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><button className="text-button" onClick={logout}>Sign out</button></header>
       <div className="setup-card setup-error"><span className="empty-icon"><Icon name="layers" size={22} /></span><span className="section-kicker">STORE ACCESS</span><h1>{store.brand} · {store.status.toLowerCase()}</h1><p>{statusMessage}</p></div>
     </main>
+  }
+  if (workspaceError) {
+   return <main className="setup-page"><header className="topbar"><div className="brand"><span className="brand-mark">t</span><span>Tallyy</span></div><button className="text-button" onClick={logout}>Sign out</button></header><div className="setup-card setup-error"><span className="empty-icon"><Icon name="layers" size={22} /></span><span className="section-kicker">WORKSPACE ACCESS</span><h1>We couldn’t load your workspace.</h1><p>{workspaceError}</p><button className="button button-secondary" onClick={() => window.location.reload()}>Try again</button></div></main>
   }
   if (store && isStoreAdmin && store.status === 'ACTIVE' && workspace.branches.length === 0) {
     return <StoreSetup token={token} onComplete={setupComplete} onLogout={logout} existingStore={store} />

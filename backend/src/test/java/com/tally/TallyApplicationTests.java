@@ -274,7 +274,14 @@ class TallyApplicationTests {
 						.content("""
 								{"orderId":%d,"productId":%d,"quantity":1,"returnToStock":true,"reason":"Cashier refund attempt"}
 								""".formatted(order.path("id").asLong(), product.path("id").asLong())))
-				.andExpect(status().isForbidden());
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.amount").value(13.5))
+				.andExpect(jsonPath("$.quantity").value(1));
+		mockMvc.perform(get("/api/shift-reports/current")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.totalRefunds").value(13.5))
+				.andExpect(jsonPath("$.netSale").value(13.5));
 
 		mockMvc.perform(post("/api/refunds")
 						.header("Authorization", bearer(branchManagerToken))
@@ -297,8 +304,8 @@ class TallyApplicationTests {
 		mockMvc.perform(patch("/api/shift-reports/end")
 						.header("Authorization", bearer(cashierToken)))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$.totalRefunds").value(0.0))
-				.andExpect(jsonPath("$.netSale").value(27.0));
+				.andExpect(jsonPath("$.totalRefunds").value(13.5))
+				.andExpect(jsonPath("$.netSale").value(13.5));
 		mockMvc.perform(get("/api/shift-reports/current")
 						.header("Authorization", bearer(cashierToken)))
 				.andExpect(status().isOk())
@@ -316,7 +323,7 @@ class TallyApplicationTests {
 		mockMvc.perform(get("/api/inventories/branch/" + branchId)
 						.header("Authorization", bearer(cashierToken)))
 				.andExpect(status().isOk())
-				.andExpect(jsonPath("$[0].quantity").value(3));
+				.andExpect(jsonPath("$[0].quantity").value(4));
 
 		mockMvc.perform(get("/api/orders/branch/" + branchId)
 						.header("Authorization", bearer(cashierToken)))
@@ -399,6 +406,31 @@ class TallyApplicationTests {
 				.andExpect(status().isOk());
 
 		assertEquals(storeId, branch.path("storeId").asLong());
+	}
+
+	@Test
+	void cashiersCanRefundOnlyOrdersAtTheirAssignedBranch() throws Exception {
+		StoreFixture fixture = createActiveStoreFixture();
+		long otherBranchId = createBranch(fixture, "Other Refund Branch");
+		long productId = createProductWithInventory(
+				fixture, otherBranchId, "CASHIER-REFUND-" + UUID.randomUUID(), 2);
+		String cashierToken = createCashierToken(fixture);
+		String otherBranchManagerEmail = "other-branch-manager-" + UUID.randomUUID() + "@example.test";
+		postJson("/api/employees/store/" + fixture.storeId(), fixture.ownerToken(), """
+				{"fullName":"Other Branch Manager","email":"%s","password":"branch-manager-pass-123","role":"ROLE_BRANCH_MANAGER","branchId":%d}
+				""".formatted(otherBranchManagerEmail, otherBranchId));
+		String otherBranchManagerToken = login(otherBranchManagerEmail, "branch-manager-pass-123");
+		JsonNode otherBranchOrder = postJson("/api/orders", otherBranchManagerToken, """
+				{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(otherBranchId, productId));
+
+		mockMvc.perform(post("/api/refunds")
+						.header("Authorization", bearer(cashierToken))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"orderId":%d,"productId":%d,"quantity":1,"returnToStock":false}
+								""".formatted(otherBranchOrder.path("id").asLong(), productId)))
+				.andExpect(status().isForbidden());
 	}
 
 	@Test

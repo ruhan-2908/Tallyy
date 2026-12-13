@@ -18,7 +18,7 @@ Products belong to a store; quantities belong to a product at a particular branc
 | **Store owner** (`ROLE_STORE_ADMIN`) | Manages their store settings, all branches, catalog, stock, employees, customers, orders, refunds, and shift reports. Can create/remove store managers, branch managers, and cashiers; create/edit/delete branches; and delete the store after its branches, products, categories, and customers are removed. Any remaining staff accounts are deactivated and unassigned when the store is deleted. Can sell and refund at any branch. |
 | **Store manager** (`ROLE_STORE_MANAGER`) | Manages daily operations across the store: branches (create/edit only), catalog, stock, branch managers and cashiers, customers, orders, refunds, and shift reports. Can sell and refund at any branch. Cannot change store settings, delete branches or stores, or manage store managers. |
 | **Branch manager** (`ROLE_BRANCH_MANAGER`) | Manages stock, cashiers, customers, orders, refunds, and shift reports for their assigned branch. Can sell and refund only at that branch. Cannot edit the store catalog or manage branches. |
-| **Branch cashier** (`ROLE_BRANCH_CASHIER`) | Sells at their assigned branch, manages customer records (except deletion), and starts/ends and views their own shift. May discount up to 10% of the sale subtotal, whether entered as a percentage or an amount. Cannot change stock, manage staff, or issue refunds. |
+| **Branch cashier** (`ROLE_BRANCH_CASHIER`) | Sells and issues refunds for orders at their assigned branch without manager approval, manages customer records (except deletion), and starts/ends and views their own shift. Refunds count toward the cashier's shift totals. May discount up to 10% of the sale subtotal, whether entered as a percentage or an amount. Cannot change stock or manage staff. |
 
 Customers are contact records attached to a store, not user accounts or login roles. All signed-in roles can edit their own profile and password; only the owner can edit store settings.
 
@@ -33,7 +33,7 @@ Permissions and store/branch status are enforced by the backend, not just by hid
 5. **Set branch stock.** In **Inventory**, enter the on-hand quantity for each product at the selected branch. The dashboard flags products with five or fewer units as low stock.
 6. **Serve a customer.** In **Point of sale**, search for products, add them to the basket, adjust quantities, optionally select a saved customer, add a discount or note, and choose Cash, UPI, or Card as the payment type.
 7. **Complete the sale.** Tallyy checks that the branch has enough stock, records the order, and reduces inventory by the quantities sold. Cashier discounts are capped at 10% of the subtotal.
-8. **Handle returns.** Owners, store managers, and branch managers can start refunds from **Orders** or order details. Cashiers cannot issue refunds. The **Refunds** screen is a record-only view.
+8. **Handle returns.** Owners, store managers, branch managers, and cashiers can start refunds from **Orders** or order details; a cashier can refund only orders from their assigned branch, without manager approval. Refunds are attributed to the cashier who records them and count toward their shift totals. The **Refunds** screen is a record-only view.
 9. **Review activity.** Use role-specific dashboards, **Reports**, **Shift reports**, **Orders**, **Refunds**, **Customers**, and shift summaries to review and manage activity.
 
 ## Main sections
@@ -48,7 +48,7 @@ Permissions and store/branch status are enforced by the backend, not just by hid
 | **Customers** | Add customers and search the store's customer list by name, email, or phone. Customer details can be attached to a sale at checkout but are optional. |
 | **Reports** | Review sales and refund totals for the selected period, filter by branch where permitted, and export order records as CSV. Reports do not start refunds. |
 | **Shift reports** | Owners and store managers review all branch shifts; branch managers review shifts for their branch. Cashiers see only their own shift summary. Store-wide roles can filter by branch. |
-| **Refunds** | Review recorded refunds. Start a refund from **Orders** or an order-details view; cashier accounts cannot issue refunds. |
+| **Refunds** | Review recorded refunds. Start a refund from **Orders** or an order-details view; cashiers can refund orders from their assigned branch only. |
 | **Employees** | Create and manage permitted team roles. Branch managers can manage cashiers in their branch; store managers can manage branch managers and cashiers; only the owner can manage store managers. |
 | **Platform administration** | Review registrations and store statuses, search stores, view store details, approve/reject/block/unblock stores, export the directory as CSV, and update the admin profile/password. |
 | **Workspace and branch selection** | Complete the initial store and first-branch setup. When multiple branches are available to the account, select the location whose inventory and sales should be shown. |
@@ -69,7 +69,7 @@ Permissions and store/branch status are enforced by the backend, not just by hid
 
 - Owners and store managers can check out sales at any branch in their store. Cashiers and branch managers remain restricted to their assigned branch. Platform administrators can view store registration records but cannot access operational store data. Pending, rejected, or blocked stores cannot start shifts or create sales, while an open shift can still be ended.
 - Only the store owner can delete a branch or store; branch deletion also remains blocked while active employees, orders, or inventory reference it. Store deletion is blocked while any branch, product, category, or customer remains. If the store is deleted, remaining staff accounts are retained but deactivated and unassigned. Store managers can create and edit branches but cannot delete them.
-- Cashiers cannot issue refunds or delete customers. Their discount limit is 10% of the subtotal for both percentage and rupee discounts; the backend enforces this even if a request bypasses the checkout UI.
+- Cashiers can issue refunds only for orders at their assigned branch; the refund is attributed to the cashier and included in their shift totals. Cashiers cannot delete customers. Their discount limit is 10% of the subtotal for both percentage and rupee discounts; the backend enforces this even if a request bypasses the checkout UI.
 - Refunds start from **Orders** or order details. The **Refunds** and **Reports** sections display records and do not initiate refunds.
 - Owners, store managers, and branch managers have a **Shift reports** screen showing cashier, start/end times, sales, refunds, and net sales. Store-wide roles can filter by branch; a cashier can read only their own shift reports.
 - A cashier's current shift summary is calculated from its orders and refunds without writing a report during a read. Shift reports use their start/end time window, and the date lookup accepts `YYYY-MM-DD`.

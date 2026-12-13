@@ -1,7 +1,6 @@
 package com.tally.service.impl;
 
 import com.tally.domain.OrderStatus;
-import com.tally.domain.UserRole;
 import com.tally.mapper.RefundMapper;
 import com.tally.model.Branch;
 import com.tally.model.Inventory;
@@ -19,7 +18,6 @@ import com.tally.service.StoreAccess;
 import com.tally.service.UserService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
@@ -44,9 +42,6 @@ public class RefundServiceImpl implements RefundService {
     @Transactional
     public RefundDto createRefund(RefundDto refundDto) throws Exception {
         User cashier = userService.getCurrentUser();
-        if (cashier.getRole() == UserRole.ROLE_BRANCH_CASHIER) {
-            throw new AccessDeniedException("Cashiers cannot issue refunds.");
-        }
         if (refundDto.getOrderId() == null || refundDto.getProductId() == null
                 || refundDto.getQuantity() == null || refundDto.getQuantity() < 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An order, product, and positive refund quantity are required.");

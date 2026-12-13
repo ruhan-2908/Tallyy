@@ -836,6 +836,7 @@ function App() {
   const canRefund = profile.role === 'ROLE_STORE_ADMIN'
     || profile.role === 'ROLE_STORE_MANAGER'
     || profile.role === 'ROLE_BRANCH_MANAGER'
+    || profile.role === 'ROLE_BRANCH_CASHIER'
   const roleNavigation = ROLE_NAV_ITEMS[profile.role] || []
   const store = workspace.store
   const branch = workspace.branch

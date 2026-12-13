@@ -414,15 +414,17 @@ class TallyApplicationTests {
 		long otherBranchId = createBranch(fixture, "Other Refund Branch");
 		long productId = createProductWithInventory(
 				fixture, otherBranchId, "CASHIER-REFUND-" + UUID.randomUUID(), 2);
+		long customerId = createCustomerId(fixture);
 		String cashierToken = createCashierToken(fixture);
+		postJson("/api/shift-reports/start", cashierToken, "{}");
 		String otherBranchManagerEmail = "other-branch-manager-" + UUID.randomUUID() + "@example.test";
 		postJson("/api/employees/store/" + fixture.storeId(), fixture.ownerToken(), """
 				{"fullName":"Other Branch Manager","email":"%s","password":"branch-manager-pass-123","role":"ROLE_BRANCH_MANAGER","branchId":%d}
 				""".formatted(otherBranchManagerEmail, otherBranchId));
 		String otherBranchManagerToken = login(otherBranchManagerEmail, "branch-manager-pass-123");
 		JsonNode otherBranchOrder = postJson("/api/orders", otherBranchManagerToken, """
-				{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-				""".formatted(otherBranchId, productId));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(otherBranchId, customerId, productId));
 
 		mockMvc.perform(post("/api/refunds")
 						.header("Authorization", bearer(cashierToken))
@@ -479,14 +481,15 @@ class TallyApplicationTests {
 	void shiftReportsCanSummarizeTheSameProductsForMultipleCashiers() throws Exception {
 		StoreFixture fixture = createActiveStoreFixture();
 		long productId = createProductWithInventory(fixture, fixture.branchId(), "SHIFT-" + UUID.randomUUID(), 20);
+		long customerId = createCustomerId(fixture);
 		String firstCashier = createCashierToken(fixture);
 		String secondCashier = createCashierToken(fixture);
 
 		for (String token : new String[]{firstCashier, secondCashier}) {
 			postJson("/api/shift-reports/start", token, "{}");
 			postJson("/api/orders", token, """
-					{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-					""".formatted(fixture.branchId(), productId));
+					{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+					""".formatted(fixture.branchId(), customerId, productId));
 			mockMvc.perform(get("/api/shift-reports/current")
 							.header("Authorization", bearer(token)))
 					.andExpect(status().isOk())
@@ -504,23 +507,24 @@ class TallyApplicationTests {
 	void storeOperatorsCanSellOnlyWithinTheirStoreAndBlockedStoresCannotSellOrStartShifts() throws Exception {
 		StoreFixture fixture = createActiveStoreFixture();
 		long productId = createProductWithInventory(fixture, fixture.branchId(), "SALE-" + UUID.randomUUID(), 20);
+		long customerId = createCustomerId(fixture);
 		String ownerToken = fixture.ownerToken();
 		String managerToken = createStoreManagerToken(fixture);
 
 		postJson("/api/orders", ownerToken, """
-				{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-				""".formatted(fixture.branchId(), productId));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
 		postJson("/api/orders", managerToken, """
-				{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-				""".formatted(fixture.branchId(), productId));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
 
 		StoreFixture otherStore = createActiveStoreFixture();
 		mockMvc.perform(post("/api/orders")
 						.header("Authorization", bearer(ownerToken))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-								""".formatted(otherStore.branchId(), productId)))
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(otherStore.branchId(), customerId, productId)))
 				.andExpect(status().isForbidden());
 
 		String cashierToken = createCashierToken(fixture);
@@ -533,8 +537,8 @@ class TallyApplicationTests {
 						.header("Authorization", bearer(cashierToken))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-								""".formatted(fixture.branchId(), productId)))
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customerId, productId)))
 				.andExpect(status().isForbidden());
 		mockMvc.perform(post("/api/shift-reports/start")
 						.header("Authorization", bearer(cashierToken)))
@@ -545,17 +549,148 @@ class TallyApplicationTests {
 	}
 
 	@Test
+	void ordersRequireRegisteredCustomersAndOwnersDoNotNeedShifts() throws Exception {
+		StoreFixture fixture = createActiveStoreFixture();
+		long productId = createProductWithInventory(fixture, fixture.branchId(), "CUSTOMER-REQUIRED-" + UUID.randomUUID(), 3);
+
+		mockMvc.perform(post("/api/orders")
+						.header("Authorization", bearer(fixture.ownerToken()))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), productId)))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.message").value("Select a registered customer before placing the order."));
+		mockMvc.perform(get("/api/inventories/branch/" + fixture.branchId() + "/product/" + productId)
+						.header("Authorization", bearer(fixture.ownerToken())))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.quantity").value(3));
+
+		long customerId = createCustomerId(fixture);
+		mockMvc.perform(post("/api/orders")
+						.header("Authorization", bearer(fixture.ownerToken()))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customerId, productId)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.customer.id").value(customerId));
+		mockMvc.perform(get("/api/inventories/branch/" + fixture.branchId() + "/product/" + productId)
+						.header("Authorization", bearer(fixture.ownerToken())))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.quantity").value(2));
+	}
+
+	@Test
+	void cashiersNeedAnOpenShiftForSalesAndRefunds() throws Exception {
+		StoreFixture fixture = createActiveStoreFixture();
+		long productId = createProductWithInventory(fixture, fixture.branchId(), "SHIFT-REQUIRED-" + UUID.randomUUID(), 6);
+		long customerId = createCustomerId(fixture);
+		JsonNode ownerOrder = postJson("/api/orders", fixture.ownerToken(), """
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
+		String cashierToken = createCashierToken(fixture);
+
+		mockMvc.perform(post("/api/refunds")
+						.header("Authorization", bearer(cashierToken))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"orderId":%d,"productId":%d,"quantity":1,"returnToStock":true}
+								""".formatted(ownerOrder.path("id").asLong(), productId)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("Start your shift before making sales or refunds."));
+		mockMvc.perform(post("/api/orders")
+						.header("Authorization", bearer(cashierToken))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customerId, productId)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("Start your shift before making sales or refunds."));
+		mockMvc.perform(get("/api/inventories/branch/" + fixture.branchId() + "/product/" + productId)
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.quantity").value(5));
+
+		postJson("/api/shift-reports/start", cashierToken, "{}");
+		JsonNode cashierOrder = postJson("/api/orders", cashierToken, """
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
+		mockMvc.perform(patch("/api/shift-reports/end")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk());
+
+		mockMvc.perform(post("/api/refunds")
+						.header("Authorization", bearer(cashierToken))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"orderId":%d,"productId":%d,"quantity":1,"returnToStock":true}
+								""".formatted(cashierOrder.path("id").asLong(), productId)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("Start your shift before making sales or refunds."));
+		mockMvc.perform(post("/api/orders")
+						.header("Authorization", bearer(cashierToken))
+						.contentType(MediaType.APPLICATION_JSON)
+						.content("""
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customerId, productId)))
+				.andExpect(status().isConflict())
+				.andExpect(jsonPath("$.message").value("Start your shift before making sales or refunds."));
+		mockMvc.perform(get("/api/inventories/branch/" + fixture.branchId() + "/product/" + productId)
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.quantity").value(4));
+	}
+
+	@Test
+	void cashiersCanStartAnotherShiftAfterClosingTheFirstOne() throws Exception {
+		StoreFixture fixture = createActiveStoreFixture();
+		String cashierToken = createCashierToken(fixture);
+		JsonNode firstShift = postJson("/api/shift-reports/start", cashierToken, "{}");
+		mockMvc.perform(post("/api/shift-reports/start")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isConflict());
+		mockMvc.perform(patch("/api/shift-reports/end")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk());
+
+		JsonNode secondShift = postJson("/api/shift-reports/start", cashierToken, "{}");
+		assertTrue(secondShift.path("id").asLong() != firstShift.path("id").asLong());
+		MvcResult currentShift = mockMvc.perform(get("/api/shift-reports/current")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(secondShift.path("id").asLong()))
+				.andReturn();
+		long cashierId = body(currentShift).path("cashierId").asLong();
+
+		mockMvc.perform(patch("/api/shift-reports/end")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk());
+		mockMvc.perform(get("/api/shift-reports/current")
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(secondShift.path("id").asLong()))
+				.andExpect(jsonPath("$.shiftEnd").isNotEmpty());
+		mockMvc.perform(get("/api/shift-reports/cashier/" + cashierId + "/by-date?date=" + java.time.LocalDate.now())
+						.header("Authorization", bearer(cashierToken)))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.id").value(secondShift.path("id").asLong()));
+	}
+
+	@Test
 	void branchDeletionPreservesUsersAndRejectsBranchesWithOperationalData() throws Exception {
 		StoreFixture fixture = createActiveStoreFixture();
 		long productId = createProductWithInventory(fixture, fixture.branchId(), "DELETE-" + UUID.randomUUID(), 5);
+		long customerId = createCustomerId(fixture);
 		String cashierEmail = "branch-delete-cashier-" + UUID.randomUUID() + "@example.test";
 		postJson("/api/employees/branch/" + fixture.branchId(), fixture.ownerToken(), """
 				{"fullName":"Branch Delete Cashier","email":"%s","password":"cashier-pass-123","role":"ROLE_BRANCH_CASHIER"}
 				""".formatted(cashierEmail));
 		String cashierToken = login(cashierEmail, "cashier-pass-123");
+		postJson("/api/shift-reports/start", cashierToken, "{}");
 		postJson("/api/orders", cashierToken, """
-				{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-				""".formatted(fixture.branchId(), productId));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
 
 		MvcResult blockedDelete = mockMvc.perform(delete("/api/branches/" + fixture.branchId())
 						.header("Authorization", bearer(fixture.ownerToken())))
@@ -677,6 +812,7 @@ class TallyApplicationTests {
 				""");
 		assertTrue(customer.path("createdAt").isTextual());
 		String cashierToken = createCashierToken(fixture);
+		postJson("/api/shift-reports/start", cashierToken, "{}");
 		JsonNode order = postJson("/api/orders", cashierToken, """
 				{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
 				""".formatted(fixture.branchId(), customer.path("id").asLong(), productId));
@@ -710,8 +846,8 @@ class TallyApplicationTests {
 						.header("Authorization", bearer(cashierToken))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"branchId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
-								""".formatted(fixture.branchId(), productId)))
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customer.path("id").asLong(), productId)))
 				.andExpect(status().isNotFound());
 
 		JsonNode unsold = postJson("/api/products", token, """
@@ -760,10 +896,11 @@ class TallyApplicationTests {
 		postJson("/api/inventories", token, """
 				{"branchId":%d,"productId":%d,"quantity":2}
 				""".formatted(fixture.branchId(), product.path("id").asLong()));
+		long customerId = createCustomerId(fixture);
 		String branchManagerToken = createBranchManagerToken(fixture);
 		JsonNode order = postJson("/api/orders", branchManagerToken, """
-				{"branchId":%d,"paymentType":"CASH","discountType":"RUPEES","discountValue":0.01,"items":[{"productId":%d,"quantity":2}]}
-				""".formatted(fixture.branchId(), product.path("id").asLong()));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","discountType":"RUPEES","discountValue":0.01,"items":[{"productId":%d,"quantity":2}]}
+				""".formatted(fixture.branchId(), customerId, product.path("id").asLong()));
 		String longReason = "r".repeat(700);
 		postJson("/api/refunds", branchManagerToken, """
 				{"orderId":%d,"productId":%d,"quantity":1,"returnToStock":false,"reason":"%s"}
@@ -863,29 +1000,31 @@ class TallyApplicationTests {
 	void cashierDiscountsAreLimitedToTenPercentInBothForms() throws Exception {
 		StoreFixture fixture = createActiveStoreFixture();
 		long productId = createProductWithInventory(fixture, fixture.branchId(), "DISCOUNT-" + UUID.randomUUID(), 10);
+		long customerId = createCustomerId(fixture);
 		String cashierToken = createCashierToken(fixture);
 		String managerToken = createStoreManagerToken(fixture);
+		postJson("/api/shift-reports/start", cashierToken, "{}");
 
 		postJson("/api/orders", cashierToken, """
-				{"branchId":%d,"paymentType":"CASH","discountType":"PERCENTAGE","discountValue":10,"items":[{"productId":%d,"quantity":1}]}
-				""".formatted(fixture.branchId(), productId));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","discountType":"PERCENTAGE","discountValue":10,"items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
 		mockMvc.perform(post("/api/orders")
 						.header("Authorization", bearer(cashierToken))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"branchId":%d,"paymentType":"CASH","discountType":"PERCENTAGE","discountValue":10.01,"items":[{"productId":%d,"quantity":1}]}
-								""".formatted(fixture.branchId(), productId)))
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","discountType":"PERCENTAGE","discountValue":10.01,"items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customerId, productId)))
 				.andExpect(status().isForbidden());
 		mockMvc.perform(post("/api/orders")
 						.header("Authorization", bearer(cashierToken))
 						.contentType(MediaType.APPLICATION_JSON)
 						.content("""
-								{"branchId":%d,"paymentType":"CASH","discountType":"RUPEES","discountValue":1.01,"items":[{"productId":%d,"quantity":1}]}
-								""".formatted(fixture.branchId(), productId)))
+								{"branchId":%d,"customerId":%d,"paymentType":"CASH","discountType":"RUPEES","discountValue":1.01,"items":[{"productId":%d,"quantity":1}]}
+								""".formatted(fixture.branchId(), customerId, productId)))
 				.andExpect(status().isForbidden());
 		postJson("/api/orders", managerToken, """
-				{"branchId":%d,"paymentType":"CASH","discountType":"PERCENTAGE","discountValue":20,"items":[{"productId":%d,"quantity":1}]}
-				""".formatted(fixture.branchId(), productId));
+				{"branchId":%d,"customerId":%d,"paymentType":"CASH","discountType":"PERCENTAGE","discountValue":20,"items":[{"productId":%d,"quantity":1}]}
+				""".formatted(fixture.branchId(), customerId, productId));
 		mockMvc.perform(get("/api/inventories/branch/" + fixture.branchId() + "/product/" + productId)
 						.header("Authorization", bearer(fixture.ownerToken())))
 				.andExpect(status().isOk())
@@ -1128,6 +1267,13 @@ class TallyApplicationTests {
 				{"fullName":"Fixture Cashier","email":"%s","password":"cashier-pass-123","role":"ROLE_BRANCH_CASHIER"}
 				""".formatted(email));
 		return login(email, "cashier-pass-123");
+	}
+
+	private long createCustomerId(StoreFixture fixture) throws Exception {
+		JsonNode customer = postJson("/api/customers", fixture.ownerToken(), """
+				{"fullName":"Fixture Customer %s"}
+				""".formatted(UUID.randomUUID()));
+		return customer.path("id").asLong();
 	}
 
 	private String createStoreManagerToken(StoreFixture fixture) throws Exception {

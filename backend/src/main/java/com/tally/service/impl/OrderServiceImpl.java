@@ -3,6 +3,7 @@ package com.tally.service.impl;
 import com.tally.domain.OrderStatus;
 import com.tally.domain.PaymentType;
 import com.tally.domain.DiscountType;
+import com.tally.domain.UserRole;
 import com.tally.mapper.OrderMapper;
 import com.tally.model.Branch;
 import com.tally.model.Customer;
@@ -19,6 +20,7 @@ import com.tally.repository.CustomerRepository;
 import com.tally.repository.InventoryRepository;
 import com.tally.repository.OrderRepository;
 import com.tally.repository.ProductRepository;
+import com.tally.repository.ShiftReportRepository;
 import com.tally.service.OrderService;
 import com.tally.service.AccessGuard;
 import com.tally.service.StoreAccess;
@@ -52,6 +54,7 @@ public class OrderServiceImpl implements OrderService {
     private final InventoryRepository inventoryRepository;
     private final CustomerRepository customerRepository;
     private final BranchRepository branchRepository;
+    private final ShiftReportRepository shiftReportRepository;
     private final AccessGuard accessGuard;
 
     @Override
@@ -74,6 +77,12 @@ public class OrderServiceImpl implements OrderService {
         if (!StoreAccess.canAccessBranch(cashier, branch)) {
             throw new AccessDeniedException("You do not have access to this branch or its store is not active.");
         }
+        if (cashier.getRole() == UserRole.ROLE_BRANCH_CASHIER
+                && shiftReportRepository.findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(cashier).isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Start your shift before making sales or refunds."
+            );
+        }
         if (orderDto.getPaymentType() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A payment type is required.");
         }
@@ -88,14 +97,17 @@ public class OrderServiceImpl implements OrderService {
         if (customerId == null && orderDto.getCustomer() != null) {
             customerId = orderDto.getCustomer().getId();
         }
-        if (customerId != null) {
-            customer = customerRepository.findById(customerId).orElseThrow(
-                    () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found.")
+        if (customerId == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST, "Select a registered customer before placing the order."
             );
-            if (store == null || customer.getStore() == null
-                    || !Objects.equals(store.getId(), customer.getStore().getId())) {
-                throw new AccessDeniedException("The selected customer does not belong to this store.");
-            }
+        }
+        customer = customerRepository.findById(customerId).orElseThrow(
+                () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Customer not found.")
+        );
+        if (store == null || customer.getStore() == null
+                || !Objects.equals(store.getId(), customer.getStore().getId())) {
+            throw new AccessDeniedException("The selected customer does not belong to this store.");
         }
 
         String note = orderDto.getNote() == null ? null : orderDto.getNote().trim();

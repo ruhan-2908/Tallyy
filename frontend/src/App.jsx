@@ -789,6 +789,7 @@ function App() {
   const [productModal, setProductModal] = useState(null)
   const [categoryModal, setCategoryModal] = useState(false)
   const [customerModal, setCustomerModal] = useState(false)
+  const [customerModalForCheckout, setCustomerModalForCheckout] = useState(false)
   const [editingCustomer, setEditingCustomer] = useState(null)
   const [employeeModal, setEmployeeModal] = useState(null)
   const [passwordResetEmployee, setPasswordResetEmployee] = useState(null)
@@ -833,10 +834,12 @@ function App() {
   const isStoreAdmin = profile.role === 'ROLE_STORE_ADMIN'
   const isStoreOperator = profile.role === 'ROLE_STORE_ADMIN' || profile.role === 'ROLE_STORE_MANAGER'
   const isPlatformAdmin = profile.role === 'ROLE_ADMIN'
+  const isCashier = profile.role === 'ROLE_BRANCH_CASHIER'
+  const hasOpenShift = Boolean(shiftReport && !shiftReport.shiftEnd)
   const canRefund = profile.role === 'ROLE_STORE_ADMIN'
     || profile.role === 'ROLE_STORE_MANAGER'
     || profile.role === 'ROLE_BRANCH_MANAGER'
-    || profile.role === 'ROLE_BRANCH_CASHIER'
+    || isCashier && hasOpenShift
   const roleNavigation = ROLE_NAV_ITEMS[profile.role] || []
   const store = workspace.store
   const branch = workspace.branch
@@ -1138,6 +1141,7 @@ function App() {
     : 0
   const previewDiscountAmount = Math.min(cartTotal, discountCandidate)
   const amountDue = Math.max(0, cartTotal - previewDiscountAmount)
+  const selectedCustomer = customers.find((customer) => String(customer.id) === selectedCustomerId)
   const refundItems = (refundOrder?.items || []).map((item) => ({
     ...item,
     productId: item.productId ?? item.productDto?.id,
@@ -1354,7 +1358,7 @@ function App() {
     event.preventDefault()
     const form = new FormData(event.currentTarget)
     try {
-      await apiRequest(editingCustomer ? `/api/customers/${editingCustomer.id}` : '/api/customers', {
+      const savedCustomer = await apiRequest(editingCustomer ? `/api/customers/${editingCustomer.id}` : '/api/customers', {
         token,
         method: editingCustomer ? 'PUT' : 'POST',
         body: JSON.stringify({
@@ -1363,10 +1367,17 @@ function App() {
           phone: form.get('phone').trim(),
         }),
       })
+      if (!savedCustomer?.id) throw new Error('The saved customer response did not include an ID.')
+      setCustomers((current) => editingCustomer
+        ? current.map((customer) => String(customer.id) === String(savedCustomer.id) ? savedCustomer : customer)
+        : [...current.filter((customer) => String(customer.id) !== String(savedCustomer.id)), savedCustomer])
+      if (!editingCustomer && customerModalForCheckout) {
+        setSelectedCustomerId(String(savedCustomer.id))
+      }
       setCustomerModal(false)
       setEditingCustomer(null)
+      setCustomerModalForCheckout(false)
       setNotice(editingCustomer ? 'Customer updated.' : 'Customer added.')
-      await loadData()
     } catch (error) {
       setNotice(`Could not save customer: ${error.message}`)
     }
@@ -1719,6 +1730,11 @@ function App() {
   }
 
   async function openRefund(order) {
+    if (isCashier && !hasOpenShift) {
+      setNotice('Start your shift to sell or refund.')
+      setPage('shift')
+      return
+    }
     setRefundOrder(order)
     setOrderRefunds([])
     setRefundError('')
@@ -1738,6 +1754,12 @@ function App() {
   async function submitRefund(event) {
     event.preventDefault()
     if (!refundOrder) return
+    if (isCashier && !hasOpenShift) {
+      setRefundOrder(null)
+      setNotice('Start your shift to sell or refund.')
+      setPage('shift')
+      return
+    }
     const form = new FormData(event.currentTarget)
     setRefundError('')
     try {
@@ -1793,6 +1815,16 @@ function App() {
         return
       }
       if (!cart.length) return
+      if (isCashier && !hasOpenShift) {
+        setNotice('Start your shift to sell or refund.')
+        setPage('shift')
+        return
+      }
+      if (!selectedCustomer) {
+        setNotice('Select a registered customer before placing the order.')
+        customerSelectRef.current?.focus()
+        return
+      }
       if (!Number.isFinite(parsedDiscountValue) || parsedDiscountValue < 0
         || (discountType === 'PERCENTAGE' && parsedDiscountValue > 100)
         || (discountType === 'RUPEES' && parsedDiscountValue > cartTotal)) {
@@ -1808,7 +1840,6 @@ function App() {
         return
       }
       setCheckoutBusy(true)
-      const selectedCustomer = customers.find((customer) => String(customer.id) === selectedCustomerId)
       const order = await apiRequest('/api/orders', {
         token,
         method: 'POST',
@@ -1975,6 +2006,7 @@ function App() {
         </section>}
 
         {screen === 'pos' && <section className="page-body pos-layout">
+          {isCashier && !hasOpenShift && <div className="alert alert-warning shift-required-notice" role="status"><span>Start your shift to sell or refund.</span><button type="button" className="button button-secondary button-small" onClick={() => setPage('shift')}>Shift summary</button></div>}
           <div className="pos-catalog">
             <div className="pos-heading"><div><span className="section-kicker">THE COUNTER</span><h2>What are we selling?</h2></div><div className="search-field"><Icon name="search" size={17} /><input ref={productSearchRef} placeholder="Find by product name or SKU…" value={search} onChange={(event) => setSearch(event.target.value)} /></div></div>
             {!branch && <div className="alert alert-warning">You need an active branch to create sales. Ask your administrator to assign a branch.</div>}
@@ -1994,7 +2026,11 @@ function App() {
               {!cart.length && <div className="cart-empty"><span className="cart-empty-icon"><Icon name="bag" size={22} /></span><b>Your basket is empty</b><p>Choose a product to get started.</p></div>}
             </div>
             <form ref={checkoutFormRef} className="checkout-form" onSubmit={checkout}>
-              <label>Customer<select ref={customerSelectRef} name="customerId" value={selectedCustomerId} onChange={(event) => setSelectedCustomerId(event.target.value)}><option value="">Walk-in customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.fullName}</option>)}</select></label>
+              <div className="checkout-customer-row">
+                <label>Customer<select ref={customerSelectRef} name="customerId" value={selectedCustomerId} onChange={(event) => setSelectedCustomerId(event.target.value)} required><option value="" disabled>Select customer</option>{customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.fullName}</option>)}</select></label>
+                <button type="button" className="button button-secondary button-small" onClick={() => { setEditingCustomer(null); setCustomerModalForCheckout(true); setCustomerModal(true) }}>New customer</button>
+              </div>
+              {!selectedCustomer && <p className="checkout-note">Select a registered customer before completing the sale.</p>}
               <div className="form-grid">
                 <label>Discount type<select value={discountType} onChange={(event) => setDiscountType(event.target.value)}><option value="RUPEES">Rupees</option><option value="PERCENTAGE">Percent</option></select></label>
                 <label>Discount<input ref={discountInputRef} type="number" min="0" max={discountType === 'PERCENTAGE' ? (profile.role === 'ROLE_BRANCH_CASHIER' ? CASHIER_MAX_DISCOUNT_PERCENT : 100) : (profile.role === 'ROLE_BRANCH_CASHIER' ? cartTotal * (CASHIER_MAX_DISCOUNT_PERCENT / 100) : cartTotal)} step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} /></label>
@@ -2005,7 +2041,7 @@ function App() {
               <div className="cart-total"><span>Subtotal</span><strong>{formatMoney(cartTotal)}</strong></div>
               {previewDiscountAmount > 0 && <div className="cart-total"><span>Discount</span><strong>-{formatMoney(previewDiscountAmount)}</strong></div>}
               <div className="cart-total"><span>Total</span><strong>{formatMoney(amountDue)}</strong></div>
-              <button className="button button-primary button-wide checkout-button" disabled={!cart.length || checkoutBusy || !branch}>{checkoutBusy ? 'Processing…' : <>Complete sale <Icon name="arrow" size={16} /></>}</button>
+              <button className="button button-primary button-wide checkout-button" disabled={!cart.length || checkoutBusy || !branch || !selectedCustomer || (isCashier && !hasOpenShift)}>{checkoutBusy ? 'Processing…' : <>Complete sale <Icon name="arrow" size={16} /></>}</button>
               <p className="checkout-note"><Icon name="check" size={14} /> Stock is checked before each item is added</p>
             </form>
           </aside>
@@ -2027,6 +2063,7 @@ function App() {
         </section>}
 
         {screen === 'orders' && <section className="page-body">
+          {isCashier && !hasOpenShift && <div className="alert alert-warning shift-required-notice" role="status"><span>Start your shift to sell or refund.</span><button type="button" className="button button-secondary button-small" onClick={() => setPage('shift')}>Shift summary</button></div>}
           <div className="toolbar"><div><span className="section-kicker">SALES HISTORY</span><p>{orders.length} orders · {formatMoney(orders.reduce((sum, order) => sum + Number(order.totalAmount || 0), 0))} in recorded sales</p></div><button className="button button-primary" onClick={() => setPage('pos')}><Icon name="plus" size={16} /> New sale</button></div>
           <section className="surface table-surface">{orders.length ? <OrdersTable orders={orders.slice().sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))} onView={setOrderDetails} onReceipt={setReceiptOrder} onRefund={canRefund ? openRefund : undefined} showBranch={isStoreOperator} /> : <EmptyState icon="receipt" title="Your first sale is just around the corner" message="Once you complete a checkout, the order history will appear here." action={<button className="button button-secondary" onClick={() => setPage('pos')}>Start a sale</button>} />}</section>
         </section>}
@@ -2093,8 +2130,8 @@ function App() {
         </section>}
 
         {screen === 'customers' && <section className="page-body">
-          <div className="toolbar"><div><span className="section-kicker">PEOPLE WHO KEEP YOU GOING</span><p>{customers.length} customers in your list</p></div><div className="toolbar-actions"><div className="search-field"><Icon name="search" size={17} /><input placeholder="Search customers…" value={search} onChange={(event) => setSearch(event.target.value)} /></div><button className="button button-primary" onClick={() => { setEditingCustomer(null); setCustomerModal(true) }}><Icon name="plus" size={16} /> Add customer</button></div></div>
-          <section className="surface table-surface"><CustomersTable customers={filteredCustomers} onEdit={(customer) => { setEditingCustomer(customer); setCustomerModal(true) }} /></section>
+          <div className="toolbar"><div><span className="section-kicker">PEOPLE WHO KEEP YOU GOING</span><p>{customers.length} customers in your list</p></div><div className="toolbar-actions"><div className="search-field"><Icon name="search" size={17} /><input placeholder="Search customers…" value={search} onChange={(event) => setSearch(event.target.value)} /></div><button className="button button-primary" onClick={() => { setEditingCustomer(null); setCustomerModalForCheckout(false); setCustomerModal(true) }}><Icon name="plus" size={16} /> Add customer</button></div></div>
+          <section className="surface table-surface"><CustomersTable customers={filteredCustomers} onEdit={(customer) => { setEditingCustomer(customer); setCustomerModalForCheckout(false); setCustomerModal(true) }} /></section>
         </section>}
 
         {screen === 'shift' && <section className="page-body shift-page">
@@ -2116,7 +2153,7 @@ function App() {
                 return <div className="payment-breakdown-row" key={payment.type || payment.paymentType}><div className="payment-breakdown-label"><span>{payment.type || payment.paymentType || 'Other'}</span><b>{formatMoney(amount)}</b></div><div className="payment-breakdown-track"><span style={{ width: `${share}%` }} /></div><small>{payment.transactionCount ?? payment.count ?? 0} transactions</small></div>
               })}</div> : <EmptyState icon="chart" title="No payments recorded" message="Payment totals will appear after you complete sales." />}
               <div className="shift-meta"><span>Started <b>{formatDate(shiftReport.shiftStart)}</b></span>{shiftReport.shiftEnd && <span>Ended <b>{formatDate(shiftReport.shiftEnd)}</b></span>}<span>Cashier <b>{shiftReport.cashier?.fullName || profile.fullName || profile.email}</b></span></div>
-              {!shiftReport.shiftEnd && <button className="button button-primary" onClick={endShift}>End shift</button>}
+              {!shiftReport.shiftEnd ? <button className="button button-primary" onClick={endShift}>End shift</button> : <button className="button button-primary" onClick={startShift}>Start new shift</button>}
             </section>
           </>}
         </section>}
@@ -2139,7 +2176,7 @@ function App() {
 
       {categoryModal && <Modal title="Add a category" onClose={() => setCategoryModal(false)}><form className="form-stack modal-body" onSubmit={saveCategory}><label>Category name<input name="name" placeholder="e.g. Pantry, Accessories" required autoFocus /></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => setCategoryModal(false)}>Cancel</button><button className="button button-primary">Add category</button></div></form></Modal>}
 
-      {customerModal && <Modal title={editingCustomer ? 'Edit customer' : 'Add a customer'} onClose={() => { setCustomerModal(false); setEditingCustomer(null) }}><form className="form-stack modal-body" onSubmit={saveCustomer}><label>Full name<input name="fullName" defaultValue={editingCustomer?.fullName || ''} required autoFocus /></label><label>Email<input name="email" type="email" defaultValue={editingCustomer?.email || ''} /></label><label>Phone<input name="phone" type="tel" defaultValue={editingCustomer?.phone || ''} /></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => { setCustomerModal(false); setEditingCustomer(null) }}>Cancel</button><button className="button button-primary">{editingCustomer ? 'Save changes' : 'Add customer'}</button></div></form></Modal>}
+      {customerModal && <Modal title={editingCustomer ? 'Edit customer' : 'Add a customer'} onClose={() => { setCustomerModal(false); setEditingCustomer(null); setCustomerModalForCheckout(false) }}><form className="form-stack modal-body" onSubmit={saveCustomer}><label>Full name<input name="fullName" defaultValue={editingCustomer?.fullName || ''} required autoFocus /></label><label>Email<input name="email" type="email" defaultValue={editingCustomer?.email || ''} /></label><label>Phone<input name="phone" type="tel" defaultValue={editingCustomer?.phone || ''} /></label><div className="modal-actions"><button type="button" className="button button-secondary" onClick={() => { setCustomerModal(false); setEditingCustomer(null); setCustomerModalForCheckout(false) }}>Cancel</button><button className="button button-primary">{editingCustomer ? 'Save changes' : 'Add customer'}</button></div></form></Modal>}
 
       {employeeModal && <Modal title={employeeModal.id ? 'Edit employee' : 'Add an employee'} onClose={() => setEmployeeModal(null)}><form className="form-stack modal-body" onSubmit={saveEmployee}>
         <label>Full name<input name="fullName" defaultValue={employeeModal.fullName || ''} required autoFocus /></label>

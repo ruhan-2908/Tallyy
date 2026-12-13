@@ -31,8 +31,8 @@ Permissions and store/branch status are enforced by the backend, not just by hid
 3. **Set up a location.** The owner creates the first branch with its address, contact information, working days, and opening and closing times.
 4. **Prepare the catalog.** In **Products**, add categories and products with names, optional SKU and brand, selling price, MRP, description, and optional image URL.
 5. **Set branch stock.** In **Inventory**, enter the on-hand quantity for each product at the selected branch. The dashboard flags products with five or fewer units as low stock.
-6. **Serve a customer.** In **Point of sale**, search for products, add them to the basket, adjust quantities, optionally select a saved customer, add a discount or note, and choose Cash, UPI, or Card as the payment type.
-7. **Complete the sale.** Tallyy checks that the branch has enough stock, records the order, and reduces inventory by the quantities sold. Cashier discounts are capped at 10% of the subtotal.
+6. **Serve a customer.** In **Point of sale**, search for products, add them to the basket, select a registered customer (or add one there), add a discount or note, and choose Cash, UPI, or Card as the payment type. Cashiers must start a shift before selling.
+7. **Complete the sale.** Tallyy checks that the branch has enough stock and the customer belongs to the store, records the order, and reduces inventory by the quantities sold. Cashier discounts are capped at 10% of the subtotal.
 8. **Handle returns.** Owners, store managers, branch managers, and cashiers can start refunds from **Orders** or order details; a cashier can refund only orders from their assigned branch, without manager approval. Refunds are attributed to the cashier who records them and count toward their shift totals. The **Refunds** screen is a record-only view.
 9. **Review activity.** Use role-specific dashboards, **Reports**, **Shift reports**, **Orders**, **Refunds**, **Customers**, and shift summaries to review and manage activity.
 
@@ -41,11 +41,11 @@ Permissions and store/branch status are enforced by the backend, not just by hid
 | Section | What it is for |
 | --- | --- |
 | **Overview** | A selected-branch snapshot of recorded sales and orders, product and category counts, customer count, stock totals, recent orders, and low-stock items. |
-| **Point of sale** | Search the catalog, build a basket, choose a saved customer or a walk-in sale, select a payment type, and submit a checkout. |
+| **Point of sale** | Search the catalog, build a basket, select a registered customer, select a payment type, and submit a checkout. A new customer can be added without losing the basket. |
 | **Products** | Search and maintain the store catalog: add or edit product details, organize products by category, and delete products when appropriate. |
 | **Inventory** | Review and update on-hand quantities for products at the active branch. Inventory is branch-specific; a change at one location does not automatically change another location's quantity. |
 | **Orders** | Review sales recorded for the active branch, including order date, customer (or walk-in), payment type, and total. Start a new checkout from this section. |
-| **Customers** | Add customers and search the store's customer list by name, email, or phone. Customer details can be attached to a sale at checkout but are optional. |
+| **Customers** | Add customers and search the store's customer list by name, email, or phone. Every new sale must be linked to a registered customer from the same store. |
 | **Reports** | Review sales and refund totals for the selected period, filter by branch where permitted, and export order records as CSV. Reports do not start refunds. |
 | **Shift reports** | Owners and store managers review all branch shifts; branch managers review shifts for their branch. Cashiers see only their own shift summary. Store-wide roles can filter by branch. |
 | **Refunds** | Review recorded refunds. Start a refund from **Orders** or an order-details view; cashiers can refund orders from their assigned branch only. |
@@ -70,9 +70,10 @@ Permissions and store/branch status are enforced by the backend, not just by hid
 - Owners and store managers can check out sales at any branch in their store. Cashiers and branch managers remain restricted to their assigned branch. Platform administrators can view store registration records but cannot access operational store data. Pending, rejected, or blocked stores cannot start shifts or create sales, while an open shift can still be ended.
 - Only the store owner can delete a branch or store; branch deletion also remains blocked while active employees, orders, or inventory reference it. Store deletion is blocked while any branch, product, category, or customer remains. If the store is deleted, remaining staff accounts are retained but deactivated and unassigned. Store managers can create and edit branches but cannot delete them.
 - Cashiers can issue refunds only for orders at their assigned branch; the refund is attributed to the cashier and included in their shift totals. Cashiers cannot delete customers. Their discount limit is 10% of the subtotal for both percentage and rupee discounts; the backend enforces this even if a request bypasses the checkout UI.
+- Cashiers need an open shift to create sales or refunds. Owners and managers do not need shifts. A cashier may start multiple shifts in one day, but only one shift may be open at a time.
 - Refunds start from **Orders** or order details. The **Refunds** and **Reports** sections display records and do not initiate refunds.
 - Owners, store managers, and branch managers have a **Shift reports** screen showing cashier, start/end times, sales, refunds, and net sales. Store-wide roles can filter by branch; a cashier can read only their own shift reports.
-- A cashier's current shift summary is calculated from its orders and refunds without writing a report during a read. Shift reports use their start/end time window, and the date lookup accepts `YYYY-MM-DD`.
+- A cashier's current shift summary is calculated from its orders and refunds without writing a report during a read. Shift reports use their start/end time window, the date lookup accepts `YYYY-MM-DD`, and a day can have several shifts.
 - Deleting a branch is blocked while active employees, orders, or inventory still reference it. Deactivated employees keep their store assignment when their branch is removed.
 - Deleting a product that has appeared in an order hides it from the catalog and checkout but keeps order history intact. A product that has never been sold can be deleted along with its inventory records. Categories with products and customers with order history cannot be deleted.
 - Product MRP and selling price are required, and selling price cannot exceed MRP. Refunds are rounded against the remaining order balance so the final partial refund cannot exceed the amount paid.

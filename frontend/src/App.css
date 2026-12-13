@@ -3420,3 +3420,28 @@ tbody tr:hover {
     flex-direction: column;
   }
 }
+
+.checkout-customer-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.checkout-customer-row label {
+  min-width: 0;
+  flex: 1;
+}
+
+.checkout-customer-row .button {
+  flex-shrink: 0;
+}
+
+.shift-required-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sidebar > * { flex-shrink: 0; }
+.sidebar > .main-nav { flex: 1 1 auto; min-height: 0; overflow-y: auto; }

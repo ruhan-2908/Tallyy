@@ -46,15 +46,10 @@ public class ShiftReportServiceImpl implements ShiftReportService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The cashier is not assigned to a branch.");
         }
         accessGuard.requireBranchAccess(currentUser, branch);
-        LocalDateTime shiftStart = LocalDateTime.now();
-
-        LocalDateTime startOfDay = shiftStart.withHour(0).withMinute(0).withSecond(0);
-        LocalDateTime endOfDay = shiftStart.withHour(23).withMinute(59).withSecond(59);
-        Optional<ShiftReport> existing = shiftReportRepository.findByCashierAndShiftStartBetween(currentUser,startOfDay, endOfDay);
-        if(existing.isPresent())
-        {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Shift has already started today.");
+        if (shiftReportRepository.findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(currentUser).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "An open shift is already active.");
         }
+        LocalDateTime shiftStart = LocalDateTime.now();
         ShiftReport shiftReport = ShiftReport.builder()
                 .cashier(currentUser)
                 .shiftStart(shiftStart)
@@ -192,7 +187,7 @@ public class ShiftReportServiceImpl implements ShiftReportService {
             LocalDateTime startOfDay = LocalDateTime.now().withHour(0).withMinute(0).withSecond(0);
             LocalDateTime endOfDay = LocalDateTime.now().withHour(23).withMinute(59).withSecond(59);
             ShiftReport closedShift = shiftReportRepository
-                    .findByCashierAndShiftStartBetween(currentUser, startOfDay, endOfDay)
+                    .findTopByCashierAndShiftStartBetweenOrderByShiftStartDesc(currentUser, startOfDay, endOfDay)
                     .filter(report -> report.getShiftEnd() != null)
                     .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No shift was found for today."));
             populateReport(closedShift);
@@ -219,7 +214,8 @@ public class ShiftReportServiceImpl implements ShiftReportService {
         LocalDateTime start = date.withHour(0).withMinute(0).withSecond(0);
         LocalDateTime end = date.withHour(23).withMinute(59).withSecond(59);
 
-        ShiftReport shiftReport = shiftReportRepository.findByCashierAndShiftStartBetween(cashier,start,end).orElseThrow(
+        ShiftReport shiftReport = shiftReportRepository
+                .findTopByCashierAndShiftStartBetweenOrderByShiftStartDesc(cashier, start, end).orElseThrow(
                 () -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Shift report not found for this date.")
         );
         populateReport(shiftReport);

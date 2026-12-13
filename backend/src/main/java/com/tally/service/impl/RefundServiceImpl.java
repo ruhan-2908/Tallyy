@@ -1,6 +1,7 @@
 package com.tally.service.impl;
 
 import com.tally.domain.OrderStatus;
+import com.tally.domain.UserRole;
 import com.tally.mapper.RefundMapper;
 import com.tally.model.Branch;
 import com.tally.model.Inventory;
@@ -12,6 +13,7 @@ import com.tally.payload.dto.RefundDto;
 import com.tally.repository.InventoryRepository;
 import com.tally.repository.OrderRepository;
 import com.tally.repository.RefundRepository;
+import com.tally.repository.ShiftReportRepository;
 import com.tally.service.RefundService;
 import com.tally.service.AccessGuard;
 import com.tally.service.StoreAccess;
@@ -36,12 +38,19 @@ public class RefundServiceImpl implements RefundService {
     private final OrderRepository orderRepository;
     private final RefundRepository refundRepository;
     private final InventoryRepository inventoryRepository;
+    private final ShiftReportRepository shiftReportRepository;
     private final AccessGuard accessGuard;
 
     @Override
     @Transactional
     public RefundDto createRefund(RefundDto refundDto) throws Exception {
         User cashier = userService.getCurrentUser();
+        if (cashier.getRole() == UserRole.ROLE_BRANCH_CASHIER
+                && shiftReportRepository.findTopByCashierAndShiftEndIsNullOrderByShiftStartDesc(cashier).isEmpty()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT, "Start your shift before making sales or refunds."
+            );
+        }
         if (refundDto.getOrderId() == null || refundDto.getProductId() == null
                 || refundDto.getQuantity() == null || refundDto.getQuantity() < 1) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "An order, product, and positive refund quantity are required.");
